@@ -78,4 +78,6 @@ Sin `SYSTEM_ALERT_WINDOW` la app no puede dibujar la burbuja: se pide en
 
 ## Estado
 
-Primera prueba. Falta compilar el APK (no hay Android SDK en casa) e instalarlo en el móvil.
+`v0.1` — compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
+`dist/quemo-burbuja-v0.1.apk` (contraseña: ninguna; certificado de depuración, sirve para
+instalar a mano). Probado en el móvil: pendiente.

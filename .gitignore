@@ -6,3 +6,6 @@ app/build/
 .idea/
 *.jks
 *.keystore
+
+dist/
+*.apk
