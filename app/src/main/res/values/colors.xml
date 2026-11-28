@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icono_fondo">#1C1C1E</color>
+    <!-- el verde de Quémo, para el fondo del icono -->
+    <color name="icono_fondo">#0E1A12</color>
 </resources>

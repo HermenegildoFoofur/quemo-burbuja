@@ -10,8 +10,14 @@ No sustituye a Quémo: lo alimenta. Quémo sigue siendo el mapa, la ruta y el hi
 ## Qué hace
 
 - Burbuja arrastrable (se queda donde la dejes, y no se va de la pantalla).
-- Tocar la burbuja: **empezar / acabar**. Mientras graba, muestra `mm:ss` y los km.
-- Elegir modalidad (andando / bici / MTB / eléctrica + asistencia) con un toque largo.
+- **Dos botones** en la misma ventanita flotante: la **pastilla de modalidad** arriba
+  (Bici → MTB → Eléctrica → Andando, un toque cambia) y el **botón de empezar/acabar** abajo,
+  que muestra `mm:ss` mientras graba. Tocar el grande nunca cambia de modalidad. La pastilla se
+  enciende en azul mientras graba, para no cambiar de modo por accidente.
+- La notificación del servicio también lleva «Cambiar modo», y el título dice con qué grabas.
+- Arrastrando desde cualquiera de los dos se mueve todo el conjunto sin pulsar nada.
+- Icono propio, generado desde el de Quémo (mismas ruedas verdes, cuadro claro y destello
+  amarillo) con `herramientas/icono.py`, en las cinco densidades + redondo.
 - Graba con el **servicio en primer plano** (`FOREGROUND_SERVICE_LOCATION`), así que sigue
   leyendo el GPS con la pantalla apagada, sin que el sistema la mate.
 - Al acabar: calcula km, tiempo en movimiento, media y kcal (mismas tablas MET que el
@@ -78,6 +84,6 @@ Sin `SYSTEM_ALERT_WINDOW` la app no puede dibujar la burbuja: se pide en
 
 ## Estado
 
-`v0.1` — compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
+`v0.2` — dos botones e icono. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
 `dist/quemo-burbuja-v0.1.apk` (contraseña: ninguna; certificado de depuración, sirve para
 instalar a mano). Probado en el móvil: pendiente.

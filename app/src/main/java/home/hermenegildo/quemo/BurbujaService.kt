@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -23,7 +22,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
-import kotlin.math.hypot
 
 /**
  * La burbuja y el GPS.
@@ -33,13 +31,20 @@ import kotlin.math.hypot
  * Google Maps incluido. Al grabar arranca un `LocationListener` propio y le pasa los puntos
  * al `Grabador`, que es quien sabe de cuentas.
  *
- * Vive de dos toques: uno corto empieza o acaba; uno largo cambia de modalidad.
+ * Son **dos botones** en la misma ventana flotante:
+ *  · arriba y pequeño, la modalidad — un toque cambia (Bici → MTB → Eléctrica → Andando);
+ *  · abajo y grande, empezar/acabar. Ahí nunca se cambia de modalidad: un toque de más no
+ *    debe convertir una salida en bici en una caminata.
+ * Arrastrando desde cualquiera de los dos se mueve todo el conjunto: al hacerlo, el toque no
+ * cuenta como pulsación.
  */
 class BurbujaService : Service() {
 
     private lateinit var wm: WindowManager
+    private lateinit var conjunto: LinearLayout
     private lateinit var burbuja: FrameLayout
     private lateinit var texto: TextView
+    private lateinit var pastillaModo: TextView
     private lateinit var params: WindowManager.LayoutParams
     private val grabador = Grabador()
     private val mano = Handler(Looper.getMainLooper())
@@ -49,14 +54,13 @@ class BurbujaService : Service() {
     private var arrastrando = false
     private var desdeX = 0f
     private var desdeY = 0f
-    private var tocadoEn = 0L
 
     companion object {
         const val CANAL = "quemo-grabacion"
         const val AVISO = 41
         const val ACCION_ALTERNAR = "home.hermenegildo.quemo.ALTERNAR"
-        const val ACCION_PARAR_SERVICIO = "home.hermenegildo.quemo.PARAR_SERVICIO"
-        private const val LARGO_MS = 600
+        const val ACCION_MODO = "home.hermenegildo.quemo.MODO"
+        private val MODALIDADES = listOf("bici", "montana", "electrica", "andando")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -65,14 +69,15 @@ class BurbujaService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         crearCanal()
-        pintarBurbuja()
         cargarModalidad()
+        pintarBurbuja()
+        pintarModo()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACCION_ALTERNAR -> alternar()
-            ACCION_PARAR_SERVICIO -> { alternar(); stopSelf() }
+            ACCION_MODO -> cambiarModalidad()
         }
         arrancarPrimerPlano()
         return START_STICKY
@@ -81,6 +86,24 @@ class BurbujaService : Service() {
     /* ------------------------------------------------------------- burbuja */
 
     private fun pintarBurbuja() {
+        conjunto = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        // Arriba: la modalidad, pequeña y apartada del botón grande.
+        pastillaModo = TextView(this).apply {
+            text = "Bici"
+            textSize = 12f
+            setPadding(14, 6, 14, 6)
+            setBackgroundResource(R.drawable.pastilla_fondo)
+            setSoundEffectsEnabled(true)
+        }
+        conjunto.addView(pastillaModo, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = 8 })
+
+        // Abajo: el botón de siempre (empezar / acabar, con el cronómetro).
         burbuja = FrameLayout(this)
         burbuja.setBackgroundResource(R.drawable.burbuja_fondo)
         texto = TextView(this).apply {
@@ -90,6 +113,9 @@ class BurbujaService : Service() {
         }
         burbuja.addView(texto, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+        conjunto.addView(burbuja, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
         params = WindowManager.LayoutParams(
@@ -107,37 +133,39 @@ class BurbujaService : Service() {
             y = 260
         }
 
-        burbuja.setOnTouchListener { v: View, e: MotionEvent ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    desdeX = e.rawX; desdeY = e.rawY
-                    tocadoEn = SystemClock.elapsedRealtime()
-                    arrastrando = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - desdeX
-                    val dy = e.rawY - desdeY
-                    if (abs(dx) > 12 || abs(dy) > 12) {
-                        arrastrando = true
-                        params.x = (params.x + dx.toInt())
-                        params.y = (params.y + dy.toInt())
-                        wm.updateViewLayout(burbuja, params)
-                        desdeX = e.rawX; desdeY = e.rawY
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val mantenido = SystemClock.elapsedRealtime() - tocadoEn
-                    if (!arrastrando) {
-                        if (mantenido >= LARGO_MS) cambiarModalidad() else alternar()
-                    }
-                    true
-                }
-                else -> false
+        // El gesto es el mismo en los dos: arrastrar mueve; soltar quieto, pulsa.
+        burbuja.setOnTouchListener(gesto { alternar() })
+        pastillaModo.setOnTouchListener(gesto { cambiarModalidad() })
+
+        wm.addView(conjunto, params)
+    }
+
+    /** Arrastrar mueve el conjunto; si no se ha movido, al soltar se llama a `alPulsar`. */
+    private fun gesto(alPulsar: () -> Unit) = View.OnTouchListener { _: View, e: MotionEvent ->
+        when (e.action) {
+            MotionEvent.ACTION_DOWN -> {
+                desdeX = e.rawX; desdeY = e.rawY
+                arrastrando = false
+                true
             }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - desdeX
+                val dy = e.rawY - desdeY
+                if (abs(dx) > 12 || abs(dy) > 12) {
+                    arrastrando = true
+                    params.x += dx.toInt()
+                    params.y += dy.toInt()
+                    wm.updateViewLayout(conjunto, params)
+                    desdeX = e.rawX; desdeY = e.rawY
+                }
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!arrastrando) alPulsar()
+                true
+            }
+            else -> false
         }
-        wm.addView(burbuja, params)
     }
 
     private fun refrescarTexto() {
@@ -159,6 +187,7 @@ class BurbujaService : Service() {
         grabador.empezar()
         escucharGps()
         refrescarTexto()
+        pintarModo()
         mano.post(repintar)
         arrancarPrimerPlano()
     }
@@ -168,6 +197,7 @@ class BurbujaService : Service() {
         pararGps()
         grabador.acabar()
         refrescarTexto()
+        pintarModo()
         val carga = grabador.aJson()
         Thread {
             val ok = Api.enviar(this, carga)
@@ -212,8 +242,6 @@ class BurbujaService : Service() {
 
     /* ----------------------------------------------------------- modalidad */
 
-    private val modalidades = listOf("bici", "montana", "electrica", "andando")
-
     private fun cargarModalidad() {
         val prefs = getSharedPreferences("quemo", Context.MODE_PRIVATE)
         grabador.modo = prefs.getString("modo", "bici") ?: "bici"
@@ -221,16 +249,28 @@ class BurbujaService : Service() {
     }
 
     private fun cambiarModalidad() {
-        val i = (modalidades.indexOf(grabador.modo) + 1) % modalidades.size
-        grabador.modo = modalidades[i]
+        val i = (MODALIDADES.indexOf(grabador.modo) + 1) % MODALIDADES.size
+        grabador.modo = MODALIDADES[i]
         getSharedPreferences("quemo", Context.MODE_PRIVATE).edit().putString("modo", grabador.modo).apply()
-        texto.text = nombreModo(grabador.modo)
-        texto.textSize = 11f
-        mano.postDelayed({ if (!grabador.grabando) refrescarTexto() }, 1200)
+        pintarModo()
+        arrancarPrimerPlano()          // el aviso también dice con qué se graba
     }
 
-    private fun nombreModo(m: String) = when (m) {
-        "montana" -> "MTB"; "electrica" -> "Eléc"; "andando" -> "A pié"; else -> "Bici"
+    private fun pintarModo() {
+        pastillaModo.text = etiquetaModo(grabador.modo)
+        // grabando, la pastilla se enciende: recuerda que lo que cambies afecta a lo grabado
+        pastillaModo.setTextColor(if (grabador.grabando) 0xFF111111.toInt() else 0xFF7CC4FF.toInt())
+        pastillaModo.setBackgroundResource(
+            if (grabador.grabando) R.drawable.pastilla_fondo_lleno else R.drawable.pastilla_fondo
+        )
+    }
+
+    /** Nombre corto para la pastilla: tiene que caber a un palmo de la cara. */
+    private fun etiquetaModo(m: String) = when (m) {
+        "montana" -> "MTB"
+        "electrica" -> "Eléc"
+        "andando" -> "A pié"
+        else -> "Bici"
     }
 
     /* ------------------------------------------------------- primer plano */
@@ -251,13 +291,18 @@ class BurbujaService : Service() {
             this, 1, Intent(this, BurbujaService::class.java).setAction(ACCION_ALTERNAR),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val modoPi = PendingIntent.getService(
+            this, 2, Intent(this, BurbujaService::class.java).setAction(ACCION_MODO),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         val n = Notification.Builder(this, CANAL)
-            .setContentTitle(if (grabador.grabando) "Grabando recorrido" else "Burbuja lista")
+            .setContentTitle(if (grabador.grabando) "Grabando · ${etiquetaModo(grabador.modo)}" else "Burbuja lista")
             .setContentText(if (grabador.grabando) "Toca para acabar" else "Toca para empezar")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(abrir)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, if (grabador.grabando) "Acabar" else "Empezar", alternarPi).build())
+            .addAction(Notification.Action.Builder(null, "Cambiar modo", modoPi).build())
             .build()
         startForeground(AVISO, n)
     }
@@ -265,7 +310,7 @@ class BurbujaService : Service() {
     override fun onDestroy() {
         mano.removeCallbacks(repintar)
         pararGps()
-        try { wm.removeView(burbuja) } catch (_: Exception) { /* ya no estaba */ }
+        try { wm.removeView(conjunto) } catch (_: Exception) { /* ya no estaba */ }
         super.onDestroy()
     }
 }
