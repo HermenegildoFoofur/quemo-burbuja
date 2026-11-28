@@ -31,10 +31,11 @@ import kotlin.math.roundToInt
  * Un servicio en primer plano que mantiene la notificación (lo que impide que Android mate la
  * lectura de ubicación) y dibuja la ventanita flotante encima de lo que haya, Maps incluido.
  *
- * La ventanita tiene **dos botones**: el grande de empezar/acabar y, **debajo**, el de la
- * modalidad. Al tocar el de modalidad se abre un **abanico de cinco opciones en arco**
- * (a pié · bici · eléctrica alta · media · baja), cada una del tamaño de un dedo con guantes:
- * la pastilla pequeña que había antes no había quien la acertara en marcha.
+ * El diseño es el de la app de Quémo, no una versión propia: círculos de 56 dp con el icono
+ * encima y el nombre debajo en pequeño, borde fino, y el elegido en verde. El botón de
+ * modalidad va **debajo** del de empezar y el abanico abre desde la esquina **inferior
+ * derecha**: las opciones suben desde arriba del botón y acaban a su izquierda, el mismo
+ * cuarto de círculo que usa la web (radio 104 px), girado 90°.
  */
 class BurbujaService : Service() {
 
@@ -43,7 +44,9 @@ class BurbujaService : Service() {
     private lateinit var columna: LinearLayout
     private lateinit var botonGrande: FrameLayout
     private lateinit var texto: TextView
-    private lateinit var botonModo: TextView
+    private lateinit var botonModo: LinearLayout
+    private lateinit var iconoModo: TextView
+    private lateinit var nombreModo: TextView
     private var abanico: FrameLayout? = null
     private lateinit var params: WindowManager.LayoutParams
 
@@ -65,12 +68,19 @@ class BurbujaService : Service() {
         const val AVISO = 41
         const val ACCION_ALTERNAR = "home.hermenegildo.quemo.ALTERNAR"
         const val ACCION_MODO = "home.hermenegildo.quemo.MODO"
+
+        // Las mismas medidas que la web: 56 px de burbuja y 104 px de radio de abanico.
         private const val DP_GRANDE = 62
-        private const val DP_MODO = 48
+        private const val DP_MODO = 56
+        private const val DP_OPCION = 56
         private const val DP_HUECO = 8
-        private const val DP_OPCION = 58
-        private val ALTO_CERRADA get() = DP_GRANDE + DP_HUECO + DP_MODO
         private const val LADO_ABIERTA = 236
+        private val ALTO_CERRADA get() = DP_GRANDE + DP_HUECO + DP_MODO
+
+        // El verde de la app
+        private const val EXITO = 0xFF35C878.toInt()
+        private const val TENUE = 0xFF9A9A9E.toInt()
+        private const val TEXTO = 0xFFF2F2F7.toInt()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -99,7 +109,6 @@ class BurbujaService : Service() {
 
     private fun pintar() {
         raiz = FrameLayout(this)
-
         columna = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -120,15 +129,19 @@ class BurbujaService : Service() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER
         ))
 
-        // Debajo, el de la modalidad: mismo lenguaje que el grande, un poco más pequeño.
-        botonModo = TextView(this).apply {
-            textSize = 10.5f
-            gravity = Gravity.CENTER
-            setTextColor(0xFF7CC4FF.toInt())
-            setBackgroundResource(R.drawable.pastilla_redonda_fondo)
-            layoutParams = LinearLayout.LayoutParams(dp(DP_MODO), dp(DP_MODO)).apply {
-                topMargin = dp(DP_HUECO)
-            }
+        // Debajo, el de la modalidad: igual que #btn-modo de la web (panel oscuro, borde verde).
+        val modoCaja = circulo(
+            emoji = modo.emoji,
+            etiqueta = modo.corto,
+            fondo = R.drawable.pastilla_modo_fondo,
+            colorEtiqueta = EXITO,
+            tamano = DP_MODO,
+        )
+        botonModo = modoCaja.first
+        iconoModo = modoCaja.second
+        nombreModo = modoCaja.third
+        botonModo.layoutParams = LinearLayout.LayoutParams(dp(DP_MODO), dp(DP_MODO)).apply {
+            topMargin = dp(DP_HUECO)
         }
 
         columna.addView(botonGrande)
@@ -157,6 +170,42 @@ class BurbujaService : Service() {
         botonModo.setOnTouchListener(gesto { if (abierto) cerrarAbanico() else abrirAbanico() })
 
         wm.addView(raiz, params)
+    }
+
+    /**
+     * Un círculo como los de la app: icono grande arriba y el nombre debajo en pequeño.
+     * Devuelve también las dos etiquetas para poder cambiarlas sin volver a crearlo.
+     */
+    private fun circulo(
+        emoji: String,
+        etiqueta: String,
+        fondo: Int,
+        colorEtiqueta: Int,
+        tamano: Int,
+    ): Triple<LinearLayout, TextView, TextView> {
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(fondo)
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(dp(tamano), dp(tamano))
+        }
+        val ic = TextView(this).apply {
+            text = emoji
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(TEXTO)
+        }
+        val nom = TextView(this).apply {
+            text = etiqueta
+            textSize = 8.5f
+            gravity = Gravity.CENTER
+            setTextColor(colorEtiqueta)
+            includeFontPadding = false
+        }
+        caja.addView(ic)
+        caja.addView(nom)
+        return Triple(caja, ic, nom)
     }
 
     /** Arrastrar mueve la ventanita; si no se ha movido, al soltar se pulsa. */
@@ -197,7 +246,8 @@ class BurbujaService : Service() {
         botonGrande.setBackgroundResource(
             if (grabador.grabando) R.drawable.burbuja_fondo_lleno else R.drawable.burbuja_fondo
         )
-        botonModo.text = "${modo.emoji}\n${modo.corto}"
+        iconoModo.text = modo.emoji
+        nombreModo.text = modo.corto
         arrancarPrimerPlano()
     }
 
@@ -210,7 +260,8 @@ class BurbujaService : Service() {
         yAntes = params.y
 
         val lado = dp(LADO_ABIERTA)
-        val sitio = Abanico.ventanaAbierta(params.x, params.y, dp(ALTO_CERRADA), lado)
+        val anchoCerrada = dp(DP_GRANDE)
+        val sitio = Abanico.ventanaAbierta(params.x, params.y, anchoCerrada, dp(ALTO_CERRADA), lado)
         val pantalla = resources.displayMetrics
         val acotado = Abanico.acotar(sitio.x, sitio.y, lado, lado, pantalla.widthPixels, pantalla.heightPixels)
 
@@ -218,19 +269,27 @@ class BurbujaService : Service() {
         params.height = lado
         params.x = acotado.x.roundToInt()
         params.y = acotado.y.roundToInt()
-        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or Gravity.START
+        // la columna se pega abajo a la derecha: es la esquina desde la que abre el arco
+        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or Gravity.END
         columna.requestLayout()
 
         val capa = FrameLayout(this)
-        // el abanico gira alrededor del centro del botón de modalidad, pegado abajo a la izquierda
-        val cx = dp(DP_GRANDE / 2).toFloat()
+        // el arco gira alrededor del centro del botón de modalidad
+        val cx = (lado - dp(DP_GRANDE / 2)).toFloat()
         val cy = (lado - dp(DP_MODO / 2)).toFloat()
-        val radio = dp(Abanico.RADIO.toInt()).toFloat()
-        val sitios = Abanico.sitios(cx, cy, Modo.values().size, radio)
+        val sitios = Abanico.sitios(cx, cy, resources.displayMetrics.density)
         val lado2 = dp(DP_OPCION)
 
-        Modo.values().forEachIndexed { i, m ->
-            capa.addView(opcionDe(m), FrameLayout.LayoutParams(lado2, lado2).apply {
+        Modo.EN_ABANICO.forEachIndexed { i, m ->
+            val (caja, _, _) = circulo(
+                emoji = m.emoji,
+                etiqueta = m.etiqueta,
+                fondo = if (m == modo) R.drawable.opcion_fondo_elegida else R.drawable.opcion_fondo,
+                colorEtiqueta = if (m == modo) EXITO else TENUE,
+                tamano = DP_OPCION,
+            )
+            caja.setOnClickListener { elegir(m) }
+            capa.addView(caja, FrameLayout.LayoutParams(lado2, lado2).apply {
                 leftMargin = (sitios[i].x - lado2 / 2f).roundToInt()
                 topMargin = (sitios[i].y - lado2 / 2f).roundToInt()
             })
@@ -256,31 +315,6 @@ class BurbujaService : Service() {
         (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.START
         columna.requestLayout()
         wm.updateViewLayout(raiz, params)
-    }
-
-    /** Una opción del abanico: círculo del tamaño de un dedo, emoji grande y nombre debajo. */
-    private fun opcionDe(m: Modo): LinearLayout {
-        val caja = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundResource(
-                if (m == modo) R.drawable.pastilla_redonda_lleno else R.drawable.pastilla_redonda_fondo
-            )
-            isClickable = true
-        }
-        caja.addView(TextView(this).apply {
-            text = m.emoji
-            textSize = 17f
-            gravity = Gravity.CENTER
-        })
-        caja.addView(TextView(this).apply {
-            text = m.etiqueta
-            textSize = 8.5f
-            gravity = Gravity.CENTER
-            setTextColor(if (m == modo) 0xFF111111.toInt() else 0xFF7CC4FF.toInt())
-        })
-        caja.setOnClickListener { elegir(m) }
-        return caja
     }
 
     private fun elegir(m: Modo) {

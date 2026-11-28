@@ -39,25 +39,46 @@ class AbanicoTest {
     }
 
     @Test
-    fun `el abanico son cinco sitios en arco a la misma distancia`() {
-        val cx = 31f
-        val cy = 212f
-        val radio = 110f
-        val sitios = Abanico.sitios(cx, cy, 5, radio)
+    fun `el abanico son cinco sitios en el mismo cuarto de circulo que la app`() {
+        val cx = 200f
+        val cy = 210f
+        val sitios = Abanico.sitios(cx, cy)
         assertEquals(5, sitios.size)
 
-        sitios.forEach { s ->
-            assertEquals(radio, hypot(s.x - cx, s.y - cy), 0.5f)
+        // el radio de la app: 104 px
+        listOf(104f, 103.99f, 103.2f, 103.99f, 104f).forEachIndexed { i, r ->
+            assertEquals(r, hypot(sitios[i].x - cx, sitios[i].y - cy), 0.6f)
         }
-        // el primero arriba (por encima del botón) y el último a la derecha y más bajo
-        assertTrue("a pié va arriba", sitios.first().y < cy - radio + 5)
-        assertTrue("eléctrica baja a la derecha", sitios.last().x > cx + radio * 0.9f)
-        // y van bajando de izquierda a derecha, sin cruzarse
-        val xs = sitios.map { it.x }
-        assertEquals(xs.sorted(), xs)
-        // y bajando: el de arriba es el primero y el último queda más abajo
-        val ys = sitios.map { it.y }
-        assertEquals(ys.sorted(), ys)
+        // el primero queda justo ENCIMA del botón y el último a su izquierda
+        assertEquals(cx, sitios.first().x, 0.01f)
+        assertEquals(cy - 104f, sitios.first().y, 0.01f)
+        assertEquals(cx - 104f, sitios.last().x, 0.01f)
+        assertEquals(cy, sitios.last().y, 0.01f)
+        // y abren hacia arriba y a la izquierda (nada por debajo ni a la derecha del botón)
+        sitios.forEach { s ->
+            assertTrue("no baja por debajo del botón", s.y <= cy + 0.01f)
+            assertTrue("no se va a la derecha", s.x <= cx + 0.01f)
+        }
+    }
+
+    @Test
+    fun `las burbujas quedan a la separacion de la app`() {
+        // En la app los círculos de 56 px quedan a 40,8 px entre centros: se tocan un poco,
+        // a propósito, para que el arco no se abra tanto que no llegue el pulgar. Se replica
+        // tal cual; lo que no puede pasar es que dos opciones caigan en el mismo sitio.
+        val sitios = Abanico.sitios(200f, 210f)
+        for (i in sitios.indices) for (j in i + 1 until sitios.size) {
+            val d = hypot(sitios[i].x - sitios[j].x, sitios[i].y - sitios[j].y)
+            assertTrue("las burbujas $i y $j están pegadas de más ($d)", d >= 40f)
+        }
+    }
+
+    @Test
+    fun `el abanico se ordena como en la app`() {
+        assertEquals(
+            listOf("bici", "alta", "media", "baja", "a pié"),
+            Modo.EN_ABANICO.map { it.etiqueta },
+        )
     }
 
     @Test
@@ -65,11 +86,12 @@ class AbanicoTest {
         val x = 40
         val y = 900
         val cerrada = 118
+        val ancho = 62
         val abierta = 236
-        val s = Abanico.ventanaAbierta(x, y, cerrada, abierta)
-        // la columna está pegada abajo: la base sigue en el mismo sitio
+        val s = Abanico.ventanaAbierta(x, y, ancho, cerrada, abierta)
+        // la columna está pegada abajo a la derecha: su esquina no se mueve
         assertEquals((y + cerrada).toFloat(), s.y + abierta, 0.01f)
-        assertEquals(x.toFloat(), s.x, 0.01f)
+        assertEquals((x + ancho).toFloat(), s.x + abierta, 0.01f)
     }
 
     @Test
