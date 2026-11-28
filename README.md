@@ -14,10 +14,11 @@ No sustituye a Quémo: lo alimenta. Quémo sigue siendo el mapa, la ruta y el hi
   y **debajo** el de la **modalidad**.
 - **El abanico es el de la app, copiado**: círculos de 56 dp con el icono encima y el nombre
   debajo en pequeño, borde fino, y el elegido con borde y etiqueta verdes (verde `#35C878`).
-  Abre desde la **esquina inferior derecha**: las cinco opciones — bici · eléctrica alta ·
-  media · baja · a pié — suben desde encima del botón hasta su izquierda, en el mismo cuarto de
-  círculo de la web (radio 104 px, posiciones `(104,0) (96,40) (73,73) (40,96) (0,104)`) girado
-  90°. Tocar el botón grande nunca cambia de modalidad.
+  **Abre hacia abajo y a la derecha, como la PWA**: la ventana crece en esas dos direcciones y
+  las cinco opciones — bici · eléctrica alta · media · baja · a pié — caen en el mismo cuarto de
+  círculo de la web (radio 104 px, posiciones `(104,0) (96,40) (73,73) (40,96) (0,104)`), la
+  primera a la derecha del botón y la última justo debajo. Tocar el botón grande nunca cambia
+  de modalidad.
 - La notificación del servicio también lleva «Modalidad» (abre el mismo abanico) y el título
   dice con qué grabas.
 - Arrastrando desde cualquiera de los dos se mueve todo el conjunto sin pulsar nada.
@@ -96,6 +97,6 @@ Sin `SYSTEM_ALERT_WINDOW` la app no puede dibujar la burbuja: se pide en
 
 ## Estado
 
-`v0.4` — abanico igual al de la app, abriendo desde abajo a la derecha. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
+`v0.5` — abanico igual al de la app, abriendo hacia abajo y a la derecha. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
 `dist/quemo-burbuja-v0.1.apk` (contraseña: ninguna; certificado de depuración, sirve para
 instalar a mano). Probado en el móvil: pendiente.

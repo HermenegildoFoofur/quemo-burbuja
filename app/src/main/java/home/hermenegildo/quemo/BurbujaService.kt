@@ -74,7 +74,9 @@ class BurbujaService : Service() {
         private const val DP_MODO = 56
         private const val DP_OPCION = 56
         private const val DP_HUECO = 8
-        private const val LADO_ABIERTA = 236
+        // al abrir: la ventana crece a la derecha y hacia abajo, como la app
+        private const val ANCHO_ABIERTA = 168
+        private const val ALTO_ABIERTA = 228
         private val ALTO_CERRADA get() = DP_GRANDE + DP_HUECO + DP_MODO
 
         // El verde de la app
@@ -259,24 +261,24 @@ class BurbujaService : Service() {
         xAntes = params.x
         yAntes = params.y
 
-        val lado = dp(LADO_ABIERTA)
-        val anchoCerrada = dp(DP_GRANDE)
-        val sitio = Abanico.ventanaAbierta(params.x, params.y, anchoCerrada, dp(ALTO_CERRADA), lado)
+        val ancho = dp(ANCHO_ABIERTA)
+        val alto = dp(ALTO_ABIERTA)
+        val sitio = Abanico.ventanaAbierta(params.x, params.y)
         val pantalla = resources.displayMetrics
-        val acotado = Abanico.acotar(sitio.x, sitio.y, lado, lado, pantalla.widthPixels, pantalla.heightPixels)
+        val acotado = Abanico.acotar(sitio.x, sitio.y, ancho, alto, pantalla.widthPixels, pantalla.heightPixels)
 
-        params.width = lado
-        params.height = lado
+        params.width = ancho
+        params.height = alto
         params.x = acotado.x.roundToInt()
         params.y = acotado.y.roundToInt()
-        // la columna se pega abajo a la derecha: es la esquina desde la que abre el arco
-        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or Gravity.END
+        // la columna se queda arriba a la izquierda: el abanico crece hacia abajo y derecha
+        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.START
         columna.requestLayout()
 
         val capa = FrameLayout(this)
-        // el arco gira alrededor del centro del botón de modalidad
-        val cx = (lado - dp(DP_GRANDE / 2)).toFloat()
-        val cy = (lado - dp(DP_MODO / 2)).toFloat()
+        // el arco sale del centro del botón de modalidad, que va debajo del de empezar
+        val cx = (dp(DP_GRANDE / 2)).toFloat()
+        val cy = (dp(ALTO_CERRADA) - dp(DP_MODO / 2)).toFloat()
         val sitios = Abanico.sitios(cx, cy, resources.displayMetrics.density)
         val lado2 = dp(DP_OPCION)
 

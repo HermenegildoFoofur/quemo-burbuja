@@ -43,10 +43,9 @@ data class Sitio(val x: Float, val y: Float)
  * El abanico de modalidades, copiado del de la app de Quémo.
  *
  * La app coloca las 56 px de cada opción en un cuarto de círculo de radio 104:
- * `(104,0) (96,40) (73,73) (40,96) (0,104)`, o sea del lado derecho hacia abajo, con el botón
- * que lo abre en la esquina superior izquierda. Aquí el botón vive en la **esquina inferior
- * derecha**, así que el mismo cuarto de círculo se gira 90°: las opciones suben desde arriba
- * del botón y acaban a su izquierda, sin salirse de la pantalla.
+ * `(104,0) (96,40) (73,73) (40,96) (0,104)` — del lado derecho hacia abajo — y la ventana
+ * crece hacia la derecha y hacia abajo con ellas. Aquí igual, sin girar nada: el botón se queda
+ * donde está y el abanico se abre a su derecha y hacia abajo.
  */
 object Abanico {
     /** Los desplazamientos de la app, en el orden en que los pinta. */
@@ -55,20 +54,18 @@ object Abanico {
     )
 
     /**
-     * Los cinco sitios, girados para que el arco abra hacia arriba y a la izquierda
-     * (botón abajo a la derecha): el primero queda encima y el último a la izquierda.
+     * Los cinco sitios, tal cual los pone la app: el primero a la derecha del botón y el
+     * último justo debajo, abriendo hacia abajo y a la derecha.
      */
     fun sitios(cx: Float, cy: Float, escala: Float = 1f): List<Sitio> =
-        CUARTO.map { Sitio(cx - it.y * escala, cy - it.x * escala) }
+        CUARTO.map { Sitio(cx + it.x * escala, cy + it.y * escala) }
 
     /**
-     * Dónde poner la ventana para que el botón de modalidad no se mueva al abrir el abanico.
-     * La columna está pegada abajo a la derecha, así que la ventana crece hacia arriba y a la
-     * izquierda: `x` baja lo que crece de ancho e `y` lo que crece de alto.
+     * Dónde poner la ventana al abrir el abanico. Como el botón se queda pegado arriba a la
+     * izquierda y la ventana crece hacia la derecha y hacia abajo, la esquina no se mueve:
+     * devuelve el mismo sitio. Existe para que la prueba pueda fijarlo.
      */
-    fun ventanaAbierta(
-        x: Int, y: Int, anchoCerrada: Int, altoCerrada: Int, ladoAbierta: Int,
-    ): Sitio = Sitio((x + anchoCerrada - ladoAbierta).toFloat(), (y + altoCerrada - ladoAbierta).toFloat())
+    fun ventanaAbierta(x: Int, y: Int): Sitio = Sitio(x.toFloat(), y.toFloat())
 
     /** Y que no se salga de la pantalla: si se pasa por abajo o por la derecha, se mete. */
     fun acotar(x: Float, y: Float, ancho: Int, alto: Int, pantallaAncho: Int, pantallaAlto: Int): Sitio {

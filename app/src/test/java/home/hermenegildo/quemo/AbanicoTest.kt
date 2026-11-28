@@ -40,25 +40,32 @@ class AbanicoTest {
 
     @Test
     fun `el abanico son cinco sitios en el mismo cuarto de circulo que la app`() {
-        val cx = 200f
-        val cy = 210f
+        val cx = 31f
+        val cy = 90f
         val sitios = Abanico.sitios(cx, cy)
         assertEquals(5, sitios.size)
 
-        // el radio de la app: 104 px
-        listOf(104f, 103.99f, 103.2f, 103.99f, 104f).forEachIndexed { i, r ->
-            assertEquals(r, hypot(sitios[i].x - cx, sitios[i].y - cy), 0.6f)
-        }
-        // el primero queda justo ENCIMA del botón y el último a su izquierda
-        assertEquals(cx, sitios.first().x, 0.01f)
-        assertEquals(cy - 104f, sitios.first().y, 0.01f)
-        assertEquals(cx - 104f, sitios.last().x, 0.01f)
-        assertEquals(cy, sitios.last().y, 0.01f)
-        // y abren hacia arriba y a la izquierda (nada por debajo ni a la derecha del botón)
+        // el radio de la app: 104 px (el punto de en medio queda en 103,2: el cuarto de
+        // círculo de la web no es exacto y se copia tal cual, no se "corrige")
+        sitios.forEach { s -> assertEquals(104f, hypot(s.x - cx, s.y - cy), 1f) }
+
+        // el primero a la DERECHA del botón y el último justo DEBAJO: igual que la app
+        assertEquals(cx + 104f, sitios.first().x, 0.01f)
+        assertEquals(cy, sitios.first().y, 0.01f)
+        assertEquals(cx, sitios.last().x, 0.01f)
+        assertEquals(cy + 104f, sitios.last().y, 0.01f)
+        // y todos abren hacia abajo y a la derecha: ni uno por encima ni a la izquierda
         sitios.forEach { s ->
-            assertTrue("no baja por debajo del botón", s.y <= cy + 0.01f)
-            assertTrue("no se va a la derecha", s.x <= cx + 0.01f)
+            assertTrue("no sube por encima del botón", s.y >= cy - 0.01f)
+            assertTrue("no se va a la izquierda", s.x >= cx - 0.01f)
         }
+    }
+
+    @Test
+    fun `la ventana crece hacia abajo y a la derecha, sin mover el boton`() {
+        val s = Abanico.ventanaAbierta(40, 900)
+        assertEquals(40f, s.x, 0.01f)
+        assertEquals(900f, s.y, 0.01f)
     }
 
     @Test
@@ -79,19 +86,6 @@ class AbanicoTest {
             listOf("bici", "alta", "media", "baja", "a pié"),
             Modo.EN_ABANICO.map { it.etiqueta },
         )
-    }
-
-    @Test
-    fun `al abrir la ventana el botón de modalidad no se mueve`() {
-        val x = 40
-        val y = 900
-        val cerrada = 118
-        val ancho = 62
-        val abierta = 236
-        val s = Abanico.ventanaAbierta(x, y, ancho, cerrada, abierta)
-        // la columna está pegada abajo a la derecha: su esquina no se mueve
-        assertEquals((y + cerrada).toFloat(), s.y + abierta, 0.01f)
-        assertEquals((x + ancho).toFloat(), s.x + abierta, 0.01f)
     }
 
     @Test
