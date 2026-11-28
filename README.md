@@ -10,11 +10,13 @@ No sustituye a Quémo: lo alimenta. Quémo sigue siendo el mapa, la ruta y el hi
 ## Qué hace
 
 - Burbuja arrastrable (se queda donde la dejes, y no se va de la pantalla).
-- **Dos botones** en la misma ventanita flotante: la **pastilla de modalidad** arriba
-  (Bici → MTB → Eléctrica → Andando, un toque cambia) y el **botón de empezar/acabar** abajo,
-  que muestra `mm:ss` mientras graba. Tocar el grande nunca cambia de modalidad. La pastilla se
-  enciende en azul mientras graba, para no cambiar de modo por accidente.
-- La notificación del servicio también lleva «Cambiar modo», y el título dice con qué grabas.
+- **Dos botones** en la ventanita: arriba el de **empezar/acabar** (con `mm:ss` mientras graba)
+  y **debajo** el de la **modalidad**. Al tocar el de modalidad se abre un **abanico de cinco
+  opciones en arco** — a pié · bici · eléctrica alta · media · baja — con círculos de 58 dp, que
+  se aciertan con la mano en el manillar; la elegida queda marcada en azul. Tocar el botón
+  grande nunca cambia de modalidad.
+- La notificación del servicio también lleva «Modalidad» (abre el mismo abanico) y el título
+  dice con qué grabas.
 - Arrastrando desde cualquiera de los dos se mueve todo el conjunto sin pulsar nada.
 - Icono propio, generado desde el de Quémo (mismas ruedas verdes, cuadro claro y destello
   amarillo) con `herramientas/icono.py`, en las cinco densidades + redondo.
@@ -24,6 +26,13 @@ No sustituye a Quémo: lo alimenta. Quémo sigue siendo el mapa, la ruta y el hi
   servicio de Quémo, en `Calorias.kt`) y hace `POST /actividad` con `fuente: "burbuja"`.
 - Si no hay red, el recorrido **se guarda en el móvil** y se reintenta al siguiente arranque
   o al acabar el siguiente. Nada se pierde.
+
+## Ojo con la ruta de la API
+
+El servicio escucha en **`/api/actividad`**. Apuntar a `/actividad` devuelve la página web con
+un **200**, y una app que solo mire el código de estado dará el recorrido por guardado sin
+guardarlo (pasó: se perdió una salida andando). Por eso el cliente exige además `ok: true` en
+el cuerpo JSON.
 
 ## Lo que NO hace (a propósito)
 
@@ -84,6 +93,6 @@ Sin `SYSTEM_ALERT_WINDOW` la app no puede dibujar la burbuja: se pide en
 
 ## Estado
 
-`v0.2` — dos botones e icono. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
+`v0.3` — abanico de cinco modalidades y envío arreglado. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
 `dist/quemo-burbuja-v0.1.apk` (contraseña: ninguna; certificado de depuración, sirve para
 instalar a mano). Probado en el móvil: pendiente.

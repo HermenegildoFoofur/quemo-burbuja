@@ -60,7 +60,10 @@ class Grabador(
         const val R = 6371000.0
         const val MET_PARADO = 1.3
         /** Saltos imposibles por modalidad (m/s): andar ~29 km/h, MTB ~47, bici ~79. */
-        val TOPE_SALTO = mapOf("andando" to 8.06, "montana" to 13.05, "bici" to 21.94, "electrica" to 21.94)
+        val TOPE_SALTO = mapOf(
+            "andando" to 8.06, "montana" to 13.05, "convencional" to 21.94,
+            "bici" to 21.94, "electrica" to 21.94,
+        )
     }
 
     fun empezar(ahora: Long = System.currentTimeMillis()) {
@@ -175,6 +178,7 @@ object Calorias {
     /** Puntos (km/h → MET) por modalidad; se interpola linealmente y se extrapola con el extremo. */
     private val TABLAS = mapOf(
         "andando" to listOf(0.0 to 2.8, 3.0 to 3.0, 5.0 to 3.4, 6.0 to 4.3, 7.0 to 5.0, 8.0 to 7.0, 9.0 to 8.3, 11.0 to 9.8, 13.0 to 11.0),
+        "convencional" to listOf(0.0 to 3.5, 10.0 to 4.0, 15.0 to 6.8, 19.0 to 8.0, 22.0 to 10.0, 25.0 to 12.0, 30.0 to 15.8),
         "bici" to listOf(0.0 to 3.5, 10.0 to 4.0, 15.0 to 6.8, 19.0 to 8.0, 22.0 to 10.0, 25.0 to 12.0, 30.0 to 15.8),
         "montana" to listOf(0.0 to 3.5, 10.0 to 6.0, 14.0 to 8.5, 18.0 to 10.0, 22.0 to 11.5, 26.0 to 13.0),
         "electrica" to listOf(0.0 to 3.0, 10.0 to 4.0, 15.0 to 4.8, 20.0 to 5.6, 25.0 to 6.2, 30.0 to 6.8),

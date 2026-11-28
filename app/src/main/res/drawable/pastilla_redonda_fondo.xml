@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Botón redondo con borde azul: el de la modalidad y las opciones del abanico -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#E6202124" />
+    <stroke android:width="2dp" android:color="#7CC4FF" />
+</shape>

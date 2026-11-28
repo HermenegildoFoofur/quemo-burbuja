@@ -21,7 +21,10 @@ object Api {
     fun enviar(ctx: Context, actividad: Map<String, Any>): Boolean {
         return try {
             val cuerpo = JSONObject(actividad).toString()
-            val url = URL("$BASE/actividad")
+            // OJO: la ruta es /api/actividad. Con /actividad el servicio responde la página web
+            // con un 200 y el recorrido se daba por guardado sin guardarse: se perdió una salida
+            // entera. Y por eso, además, se comprueba el CUERPO: un 200 no basta.
+            val url = URL("$BASE/api/actividad")
             val conexion = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -32,10 +35,18 @@ object Api {
             }
             OutputStreamWriter(conexion.outputStream, "UTF-8").use { it.write(cuerpo) }
             val codigo = conexion.responseCode
+            val respuesta = conexion.inputStream?.bufferedReader()?.use { it.readText() } ?: ""
             conexion.disconnect()
-            if (codigo in 200..299) true else {
-                aviso(ctx, "Quémo contestó $codigo: se guarda para reintentar")
-                codigo >= 500
+
+            // tiene que ser un JSON con ok:true; si llega HTML, la petición no llegó a su sitio
+            val guardado = try {
+                JSONObject(respuesta).optBoolean("ok", false)
+            } catch (_: Exception) { false }
+
+            if (codigo in 200..299 && guardado) true else {
+                aviso(ctx, if (codigo in 200..299) "Quémo no guardó el recorrido: se reintentará"
+                          else "Quémo contestó $codigo: se guarda para reintentar")
+                false
             }
         } catch (e: Exception) {
             aviso(ctx, "Sin red: el recorrido queda guardado y se reintenta")
