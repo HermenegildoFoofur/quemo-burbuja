@@ -10,37 +10,36 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Lo que pasó con un envío, para poder decidir si se reintenta o se descarta. */
+data class Resultado(val ok: Boolean, val reintentar: Boolean, val motivo: String)
+
 /** Un POST a Quémo. Sin librerías: la app no necesita nada más. */
 object Api {
 
     private const val BASE = BuildConfig.QUEMO_BASE_URL
     private const val TOKEN = BuildConfig.QUEMO_TOKEN
 
-    /** Siempre por Tailscale: el móvil se usa en la calle, no en casa. */
-    private val DIRECCIONES = listOf(BASE to "$BASE/api/actividad")
-
     /**
-     * Manda el recorrido. Devuelve true solo si el servicio contesta 2xx **y** un JSON con
-     * `ok: true`: con `/actividad` (sin `/api`) el servidor devolvía la página web con un 200,
-     * la app lo daba por guardado y el recorrido se perdía. Un 200 no basta.
+     * Manda el recorrido. Solo se da por bueno si el servicio contesta 2xx **y** un JSON con
+     * `ok: true`: con `/actividad` (sin `/api`) el servidor devolvía la página web con un 200 y
+     * el recorrido se perdía. Un 200 no basta.
      */
-    fun enviar(ctx: Context, actividad: Map<String, Any>): Boolean {
-        var ultimoFallo = ""
-        for ((nombre, direccion) in DIRECCIONES) {
-            val (ok, motivo) = intenta(ctx, direccion, JSONObject(actividad).toString())
-            if (ok) { apunta(ctx, "guardado ✓ por $nombre"); return true }
-            ultimoFallo = motivo
+    fun enviar(ctx: Context, actividad: Map<String, Any>): Resultado {
+        val cuerpo = try {
+            JSONObject(actividad).toString()
+        } catch (e: Exception) {
+            return Resultado(false, false, "no se pudo preparar el JSON (${e.javaClass.simpleName})")
         }
-        apunta(ctx, ultimoFallo)
-        aviso(ctx, "No se pudo guardar: $ultimoFallo")
-        return false
+        val r = intenta("$BASE/api/actividad", cuerpo)
+        apunta(ctx, if (r.ok) "guardado ✓" else r.motivo)
+        if (!r.ok) aviso(ctx, r.motivo)
+        return r
     }
 
-    /** Un intento contra una dirección. Devuelve si se guardó y, si no, por qué. */
-    private fun intenta(ctx: Context, direccion: String, cuerpo: String): Pair<Boolean, String> {
+    /** Un intento contra la API. Devuelve si se guardó y, si no, si tiene sentido reintentar. */
+    private fun intenta(direccion: String, cuerpo: String): Resultado {
         return try {
-            val url = URL(direccion)
-            val conexion = (url.openConnection() as HttpURLConnection).apply {
+            val conexion = (URL(direccion).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 15000
@@ -49,36 +48,49 @@ object Api {
                 setRequestProperty("X-Token", TOKEN)
             }
             OutputStreamWriter(conexion.outputStream, "UTF-8").use { it.write(cuerpo) }
+
             val codigo = conexion.responseCode
-            val respuesta = conexion.inputStream?.bufferedReader()?.use { it.readText() } ?: ""
+            // OJO: en un 4xx el flujo bueno es errorStream; leer inputStream lanza
+            // FileNotFoundException y eso se leía como «sin red» (y no lo era).
+            val flujo = if (codigo in 200..299) conexion.inputStream else conexion.errorStream
+            val respuesta = flujo?.bufferedReader()?.use { it.readText() } ?: ""
             conexion.disconnect()
 
-            val ok = try { JSONObject(respuesta).optBoolean("ok", false) } catch (_: Exception) { false }
+            val json = try { JSONObject(respuesta) } catch (_: Exception) { null }
+            val ok = json?.optBoolean("ok", false) ?: false
+            val error = json?.optString("error", "") ?: ""
+            val detalle = json?.optString("detalle", "") ?: ""
 
-            if (codigo in 200..299 && ok) true to ""
-            else false to "HTTP $codigo ${respuesta.take(40)}"
+            when {
+                codigo in 200..299 && ok -> Resultado(true, false, "guardado ✓")
+                // 4xx (salvo 409 «sin peso»): el cuerpo no sirve, reintentarlo no arregla nada
+                codigo == 409 -> Resultado(false, true, "HTTP 409 · $error $detalle".trim())
+                codigo in 400..499 -> Resultado(false, false, "descartado: HTTP $codigo · $error")
+                else -> Resultado(false, true, "HTTP $codigo · ${error.ifBlank { respuesta.take(40) }}")
+            }
         } catch (e: Exception) {
-            false to "sin red (${e.javaClass.simpleName})"
+            Resultado(false, true, "sin red (${e.javaClass.simpleName})")
         }
     }
 
-    /** Qué pasó en el último intento, para poder verlo en la app sin cables ni logs. */
+    /** Qué pasó en el último intento, para verlo en la app sin cables ni logs. */
     fun ultimo(ctx: Context): String =
         ctx.getSharedPreferences("quemo", Context.MODE_PRIVATE).getString("ultimoEnvio", "") ?: ""
 
     /** Una petición barata de solo lectura, para saber si el servidor se alcanza. */
     fun probar(ctx: Context): String {
         return try {
-            val url = URL("$BASE/api/peso")
-            val conexion = (url.openConnection() as HttpURLConnection).apply {
+            val conexion = (URL("$BASE/api/peso").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 10000
                 setRequestProperty("X-Token", TOKEN)
             }
             val codigo = conexion.responseCode
+            val flujo = if (codigo in 200..299) conexion.inputStream else conexion.errorStream
+            val cuerpo = flujo?.bufferedReader()?.use { it.readText() } ?: ""
             conexion.disconnect()
-            val texto = "conexión: HTTP $codigo"
+            val texto = "conexión: HTTP $codigo ${cuerpo.take(60)}"
             apunta(ctx, texto)
             texto
         } catch (e: Exception) {

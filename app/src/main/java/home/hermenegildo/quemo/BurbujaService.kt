@@ -355,8 +355,9 @@ class BurbujaService : Service() {
         refrescarTodo()
         val carga = grabador.aJson()
         Thread {
-            val ok = Api.enviar(this, carga)
-            if (!ok) Cola.encolar(this, carga) else Cola.vaciar(this)
+            val r = Api.enviar(this, carga)
+            if (r.reintentar) Cola.encolar(this, carga)
+            if (r.ok) Cola.vaciar(this)
         }.start()
     }
 

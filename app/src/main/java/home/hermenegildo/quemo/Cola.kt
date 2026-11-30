@@ -6,11 +6,12 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Recorridos que no pudieron enviarse (sin cobertura en mitad del monte, típicamente).
+ * Recorridos que no pudieron enviarse. Se guardan como ficheros JSON numerados y se reintentan
+ * al acabar el siguiente recorrido y al abrir la app.
  *
- * Se guardan como ficheros JSON numerados en el directorio privado de la app, y se reintentan
- * al acabar el siguiente recorrido y al abrir la app. Nada se pierde y no hace falta base de
- * datos para tres o cuatro ficheros al mes.
+ * Un recorrido que el servicio rechaza por su contenido (400: sin km o sin minutos) **no queda
+ * en la cola para siempre**: se descarta y se dice por qué. Solo se reintenta lo que puede
+ * mejorar solo: falta de red, 5xx y el 409 de «sin peso».
  */
 object Cola {
 
@@ -18,28 +19,31 @@ object Cola {
         File(ctx.filesDir, "pendientes").apply { if (!exists()) mkdirs() }
 
     fun encolar(ctx: Context, actividad: Map<String, Any>) {
-        val n = System.currentTimeMillis()
-        File(dir(ctx), "rec-$n.json").writeText(JSONObject(actividad).toString())
+        File(dir(ctx), "rec-${System.currentTimeMillis()}.json")
+            .writeText(JSONObject(actividad).toString())
     }
 
-    /** Reintenta todo lo pendiente, de lo más viejo a lo más nuevo. */
+    /** Reintenta lo pendiente, de lo más viejo a lo más nuevo. */
     fun vaciar(ctx: Context) {
         val ficheros = dir(ctx).listFiles()?.sortedBy { it.name } ?: return
         for (f in ficheros) {
-            val ok = try {
-                val json = JSONObject(f.readText())
-                Api.enviar(ctx, json.aMapa())
+            val r = try {
+                Api.enviar(ctx, JSONObject(f.readText()).aMapa())
             } catch (_: Exception) {
-                false
+                Resultado(false, false, "descartado: fichero ilegible")
             }
-            if (ok) f.delete() else return    // se para al primer fallo: el orden importa
+            when {
+                r.ok -> f.delete()
+                r.reintentar -> return     // el orden importa: se para al primer fallo de red
+                else -> f.delete()         // no hay nada que reintentar: fuera y a otra cosa
+            }
         }
     }
 
     fun pendientes(ctx: Context): Int = dir(ctx).listFiles()?.size ?: 0
 
-    /** JSONObject → Map anidado, que es lo que come `Api.enviar`. */
-    private fun JSONObject.aMapa(): Map<String, Any> = keys().asSequence().associateWith { k -> convertir(get(k)) }
+    private fun JSONObject.aMapa(): Map<String, Any> =
+        keys().asSequence().associateWith { k -> convertir(get(k)) }
 
     private fun convertir(v: Any?): Any = when (v) {
         is JSONObject -> v.aMapa()
