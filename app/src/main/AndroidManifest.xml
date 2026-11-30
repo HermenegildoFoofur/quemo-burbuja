@@ -17,7 +17,6 @@
         android:allowBackup="true"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
-        android:networkSecurityConfig="@xml/redes"
         android:theme="@style/Tema.Quemo">
 
         <activity

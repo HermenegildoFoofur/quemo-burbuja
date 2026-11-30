@@ -62,6 +62,12 @@ class AbanicoTest {
     }
 
     @Test
+    fun `las cinco opciones caben en la ventana abierta`() {
+        // esto es lo que fallaba: la de abajo (a pié) se cortaba
+        assertTrue("alguna opción se sale de la ventana", Abanico.cabenTodas())
+    }
+
+    @Test
     fun `la ventana crece hacia abajo y a la derecha, sin mover el boton`() {
         val s = Abanico.ventanaAbierta(40, 900)
         assertEquals(40f, s.x, 0.01f)

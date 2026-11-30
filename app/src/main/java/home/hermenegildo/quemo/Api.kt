@@ -16,16 +16,8 @@ object Api {
     private const val BASE = BuildConfig.QUEMO_BASE_URL
     private const val TOKEN = BuildConfig.QUEMO_TOKEN
 
-    /**
-     * Por dónde se puede llegar al servicio, en orden: primero la dirección de Tailscale (que
-     * vale desde cualquier sitio) y después la de casa por la red local (http). El móvil de la
-     * dueña pasa días sin Tailscale conectado: con una sola dirección, todo lo grabado se
-     * quedaba en la cola sin que se notara.
-     */
-    private val DIRECCIONES = listOf(
-        BASE to "$BASE/api/actividad",
-        "http://192.168.0.103:8782" to "http://192.168.0.103:8782/api/actividad",
-    )
+    /** Siempre por Tailscale: el móvil se usa en la calle, no en casa. */
+    private val DIRECCIONES = listOf(BASE to "$BASE/api/actividad")
 
     /**
      * Manda el recorrido. Devuelve true solo si el servicio contesta 2xx **y** un JSON con
