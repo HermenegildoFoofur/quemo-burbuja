@@ -20,7 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
+import android.widget.RemoteViews
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -28,34 +28,24 @@ import kotlin.math.roundToInt
 /**
  * La burbuja y el GPS.
  *
- * Un servicio en primer plano que mantiene la notificación (lo que impide que Android mate la
- * lectura de ubicación) y dibuja la ventanita flotante encima de lo que haya, Maps incluido.
+ * La ventanita flotante es **un solo botón**: empezar o acabar. Todo lo demás vive en la
+ * notificación, que es donde se maneja con el móvil en el bolsillo o en el manillar:
+ *  · las **cinco modalidades** en una fila (la puesta, en verde),
+ *  · y **cerrar la burbuja**, que para el servicio y quita el botón.
  *
- * El diseño es el de la app de Quémo, no una versión propia: círculos de 56 dp con el icono
- * encima y el nombre debajo en pequeño, borde fino, y el elegido en verde. El botón de
- * modalidad va **debajo** del de empezar y el abanico abre desde la esquina **inferior
- * derecha**: las opciones suben desde arriba del botón y acaban a su izquierda, el mismo
- * cuarto de círculo que usa la web (radio 104 px), girado 90°.
+ * Antes la modalidad estaba en un abanico sobre la propia burbuja: se comía media pantalla,
+ * tapaba los chats de debajo y la última opción se cortaba. Aquí no hay abanico.
  */
 class BurbujaService : Service() {
 
     private lateinit var wm: WindowManager
-    private lateinit var raiz: FrameLayout
-    private lateinit var columna: LinearLayout
-    private lateinit var botonGrande: FrameLayout
+    private lateinit var boton: FrameLayout
     private lateinit var texto: TextView
-    private lateinit var botonModo: LinearLayout
-    private lateinit var iconoModo: TextView
-    private lateinit var nombreModo: TextView
-    private var abanico: FrameLayout? = null
     private lateinit var params: WindowManager.LayoutParams
 
     private val grabador = Grabador()
     private val mano = Handler(Looper.getMainLooper())
     private var modo = Modo.BICI
-    private var abierto = false
-    private var xAntes = 0
-    private var yAntes = 0
 
     private var lm: LocationManager? = null
     private var escucha: android.location.LocationListener? = null
@@ -68,22 +58,18 @@ class BurbujaService : Service() {
         const val AVISO = 41
         const val ACCION_ALTERNAR = "home.hermenegildo.quemo.ALTERNAR"
         const val ACCION_MODO = "home.hermenegildo.quemo.MODO"
+        const val ACCION_CERRAR = "home.hermenegildo.quemo.CERRAR"
+        const val EXTRA_INDICE = "indice"
+        private const val DP_BOTON = 62
 
-        // Las mismas medidas que la web: 56 px de burbuja y 104 px de radio de abanico.
-        private const val DP_GRANDE = 62
-        private const val DP_MODO = 56
-        private const val DP_OPCION = 56
-        private const val DP_HUECO = 8
-        // al abrir: la ventana crece a la derecha y hacia abajo, como la app
-        private const val ANCHO_ABIERTA = 168
-        private const val ALTO_ABIERTA = 228
-        private val ALTO_CERRADA get() = DP_GRANDE + DP_HUECO + DP_MODO
-
-        // El verde de la app
         private const val EXITO = 0xFF35C878.toInt()
         private const val TENUE = 0xFF9A9A9E.toInt()
         private const val TEXTO = 0xFFF2F2F7.toInt()
     }
+
+    private val idsChip = intArrayOf(R.id.c0, R.id.c1, R.id.c2, R.id.c3, R.id.c4)
+    private val idsIcono = intArrayOf(R.id.e0, R.id.e1, R.id.e2, R.id.e3, R.id.e4)
+    private val idsTexto = intArrayOf(R.id.t0, R.id.t1, R.id.t2, R.id.t3, R.id.t4)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -94,68 +80,37 @@ class BurbujaService : Service() {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         crearCanal()
         cargarModo()
-        pintar()
-        refrescarTodo()
+        pintarBoton()
+        refrescar()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACCION_ALTERNAR -> alternar()
-            ACCION_MODO -> if (abierto) cerrarAbanico() else abrirAbanico()
+            ACCION_MODO -> elegir(Modo.deIndice(intent.getIntExtra(EXTRA_INDICE, 0)))
+            ACCION_CERRAR -> cerrar()
         }
         arrancarPrimerPlano()
         return START_STICKY
     }
 
-    /* ------------------------------------------------------------- pintura */
+    /* --------------------------------------------------------------- botón */
 
-    private fun pintar() {
-        raiz = FrameLayout(this)
-        columna = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        // El grande: empezar / acabar, con el cronómetro dentro.
-        botonGrande = FrameLayout(this).apply {
-            setBackgroundResource(R.drawable.burbuja_fondo)
-            layoutParams = LinearLayout.LayoutParams(dp(DP_GRANDE), dp(DP_GRANDE))
-        }
+    private fun pintarBoton() {
+        boton = FrameLayout(this).apply { setBackgroundResource(R.drawable.burbuja_fondo) }
         texto = TextView(this).apply {
             text = "▶"
             textSize = 24f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
-        botonGrande.addView(texto, FrameLayout.LayoutParams(
+        boton.addView(texto, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER
         ))
 
-        // Debajo, el de la modalidad: igual que #btn-modo de la web (panel oscuro, borde verde).
-        val modoCaja = circulo(
-            emoji = modo.emoji,
-            etiqueta = modo.corto,
-            fondo = R.drawable.pastilla_modo_fondo,
-            colorEtiqueta = EXITO,
-            tamano = DP_MODO,
-        )
-        botonModo = modoCaja.first
-        iconoModo = modoCaja.second
-        nombreModo = modoCaja.third
-        botonModo.layoutParams = LinearLayout.LayoutParams(dp(DP_MODO), dp(DP_MODO)).apply {
-            topMargin = dp(DP_HUECO)
-        }
-
-        columna.addView(botonGrande)
-        columna.addView(botonModo)
-        raiz.addView(columna, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START
-        ))
-
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(DP_BOTON),
+            dp(DP_BOTON),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
@@ -168,163 +123,46 @@ class BurbujaService : Service() {
             y = dp(220)
         }
 
-        botonGrande.setOnTouchListener(gesto { alternar() })
-        botonModo.setOnTouchListener(gesto { if (abierto) cerrarAbanico() else abrirAbanico() })
-
-        wm.addView(raiz, params)
-    }
-
-    /**
-     * Un círculo como los de la app: icono grande arriba y el nombre debajo en pequeño.
-     * Devuelve también las dos etiquetas para poder cambiarlas sin volver a crearlo.
-     */
-    private fun circulo(
-        emoji: String,
-        etiqueta: String,
-        fondo: Int,
-        colorEtiqueta: Int,
-        tamano: Int,
-    ): Triple<LinearLayout, TextView, TextView> {
-        val caja = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundResource(fondo)
-            isClickable = true
-            layoutParams = LinearLayout.LayoutParams(dp(tamano), dp(tamano))
-        }
-        val ic = TextView(this).apply {
-            text = emoji
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(TEXTO)
-        }
-        val nom = TextView(this).apply {
-            text = etiqueta
-            textSize = 8.5f
-            gravity = Gravity.CENTER
-            setTextColor(colorEtiqueta)
-            includeFontPadding = false
-        }
-        caja.addView(ic)
-        caja.addView(nom)
-        return Triple(caja, ic, nom)
-    }
-
-    /** Arrastrar mueve la ventanita; si no se ha movido, al soltar se pulsa. */
-    private fun gesto(alPulsar: () -> Unit) = View.OnTouchListener { _: View, e: MotionEvent ->
-        when (e.action) {
-            MotionEvent.ACTION_DOWN -> {
-                desdeX = e.rawX; desdeY = e.rawY
-                arrastrando = false
-                true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = e.rawX - desdeX
-                val dy = e.rawY - desdeY
-                if (abs(dx) > 12 || abs(dy) > 12) {
-                    arrastrando = true
-                    params.x += dx.toInt()
-                    params.y += dy.toInt()
-                    wm.updateViewLayout(raiz, params)
+        // arrastrar mueve; soltar quieto, empieza o acaba
+        boton.setOnTouchListener { _: View, e: MotionEvent ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
                     desdeX = e.rawX; desdeY = e.rawY
+                    arrastrando = false
+                    true
                 }
-                true
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - desdeX
+                    val dy = e.rawY - desdeY
+                    if (abs(dx) > 12 || abs(dy) > 12) {
+                        arrastrando = true
+                        params.x += dx.toInt()
+                        params.y += dy.toInt()
+                        wm.updateViewLayout(boton, params)
+                        desdeX = e.rawX; desdeY = e.rawY
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!arrastrando) alternar()
+                    true
+                }
+                else -> false
             }
-            MotionEvent.ACTION_UP -> {
-                if (!arrastrando) alPulsar()
-                true
-            }
-            else -> false
         }
+        wm.addView(boton, params)
     }
 
-    private fun refrescarTodo() {
+    private fun refrescar() {
         texto.text = if (grabador.grabando) {
             val s = ((System.currentTimeMillis() - grabador.inicio) / 1000).toInt()
             String.format("%d:%02d", s / 60, s % 60)
         } else "▶"
         texto.textSize = if (grabador.grabando) 15f else 24f
         texto.setTextColor(if (grabador.grabando) 0xFF111111.toInt() else Color.WHITE)
-        botonGrande.setBackgroundResource(
+        boton.setBackgroundResource(
             if (grabador.grabando) R.drawable.burbuja_fondo_lleno else R.drawable.burbuja_fondo
         )
-        iconoModo.text = modo.emoji
-        nombreModo.text = modo.corto
-        arrancarPrimerPlano()
-    }
-
-    /* ------------------------------------------------------------- abanico */
-
-    private fun abrirAbanico() {
-        if (abierto) return
-        abierto = true
-        xAntes = params.x
-        yAntes = params.y
-
-        val ancho = dp(ANCHO_ABIERTA)
-        val alto = dp(ALTO_ABIERTA)
-        val sitio = Abanico.ventanaAbierta(params.x, params.y)
-        val pantalla = resources.displayMetrics
-        val acotado = Abanico.acotar(sitio.x, sitio.y, ancho, alto, pantalla.widthPixels, pantalla.heightPixels)
-
-        params.width = ancho
-        params.height = alto
-        params.x = acotado.x.roundToInt()
-        params.y = acotado.y.roundToInt()
-        // la columna se queda arriba a la izquierda: el abanico crece hacia abajo y derecha
-        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.START
-        columna.requestLayout()
-
-        val capa = FrameLayout(this)
-        // el arco sale del centro del botón de modalidad, que va debajo del de empezar
-        val cx = (dp(DP_GRANDE / 2)).toFloat()
-        val cy = (dp(ALTO_CERRADA) - dp(DP_MODO / 2)).toFloat()
-        val sitios = Abanico.sitios(cx, cy, resources.displayMetrics.density)
-        val lado2 = dp(DP_OPCION)
-
-        Modo.EN_ABANICO.forEachIndexed { i, m ->
-            val (caja, _, _) = circulo(
-                emoji = m.emoji,
-                etiqueta = m.etiqueta,
-                fondo = if (m == modo) R.drawable.opcion_fondo_elegida else R.drawable.opcion_fondo,
-                colorEtiqueta = if (m == modo) EXITO else TENUE,
-                tamano = DP_OPCION,
-            )
-            caja.setOnClickListener { elegir(m) }
-            capa.addView(caja, FrameLayout.LayoutParams(lado2, lado2).apply {
-                leftMargin = (sitios[i].x - lado2 / 2f).roundToInt()
-                topMargin = (sitios[i].y - lado2 / 2f).roundToInt()
-            })
-        }
-
-        raiz.addView(capa, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        abanico = capa
-        wm.updateViewLayout(raiz, params)
-    }
-
-    private fun cerrarAbanico() {
-        if (!abierto) return
-        abierto = false
-        abanico?.let { raiz.removeView(it) }
-        abanico = null
-
-        params.width = WindowManager.LayoutParams.WRAP_CONTENT
-        params.height = WindowManager.LayoutParams.WRAP_CONTENT
-        params.x = xAntes
-        params.y = yAntes
-        (columna.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.START
-        columna.requestLayout()
-        wm.updateViewLayout(raiz, params)
-    }
-
-    private fun elegir(m: Modo) {
-        modo = m
-        getSharedPreferences("quemo", Context.MODE_PRIVATE).edit()
-            .putString("modo", m.clave).putString("asistencia", m.asistencia).apply()
-        cerrarAbanico()
-        refrescarTodo()
     }
 
     /* --------------------------------------------------------- grabación */
@@ -339,7 +177,8 @@ class BurbujaService : Service() {
         grabador.asistencia = modo.asistencia
         grabador.empezar()
         escucharGps()
-        refrescarTodo()
+        refrescar()
+        arrancarPrimerPlano()
         mano.post(repintar)
     }
 
@@ -347,17 +186,36 @@ class BurbujaService : Service() {
         mano.removeCallbacks(repintar)
         pararGps()
         grabador.acabar()
-        refrescarTodo()
+        refrescar()
         val carga = grabador.aJson()
         Thread {
             val ok = Api.enviar(this, carga)
             if (!ok) Cola.encolar(this, carga) else Cola.vaciar(this)
         }.start()
+        arrancarPrimerPlano()
+    }
+
+    /** Cerrar la burbuja: si estaba grabando, se guarda y después se apaga todo. */
+    private fun cerrar() {
+        val estaba = grabador.grabando
+        if (estaba) acabar()
+        Thread {
+            if (estaba) Thread.sleep(2500)   // deja terminar el envío
+            mano.post {
+                cortar()
+            }
+        }.start()
+    }
+
+    private fun cortar() {
+        try { wm.removeView(boton) } catch (_: Exception) { /* ya no estaba */ }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private val repintar = object : Runnable {
         override fun run() {
-            refrescarTodo()
+            refrescar()
             if (grabador.grabando) mano.postDelayed(this, 1000)
         }
     }
@@ -369,7 +227,6 @@ class BurbujaService : Service() {
         lm = gestor
         val oyente = object : android.location.LocationListener {
             override fun onLocationChanged(loc: Location) {
-                // cuenta el reloj al recibir el punto, no la marca del GPS (llega atrasada)
                 grabador.anadir(loc.latitude, loc.longitude, System.currentTimeMillis(), loc.accuracy)
             }
             override fun onProviderEnabled(provider: String) {}
@@ -380,9 +237,7 @@ class BurbujaService : Service() {
         escucha = oyente
         try {
             gestor.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, oyente, Looper.getMainLooper())
-        } catch (_: SecurityException) {
-            // sin permiso no hay GPS: el recorrido saldrá a cero y se verá en el aviso
-        }
+        } catch (_: SecurityException) { /* sin permiso no hay GPS */ }
     }
 
     private fun pararGps() {
@@ -400,12 +255,26 @@ class BurbujaService : Service() {
         )
     }
 
+    private fun elegir(m: Modo) {
+        modo = m
+        getSharedPreferences("quemo", Context.MODE_PRIVATE).edit()
+            .putString("modo", m.clave).putString("asistencia", m.asistencia).apply()
+        if (grabador.grabando) {
+            // lo que se elija a mitad se aplica al tramo siguiente de lo que queda
+            grabador.modo = m.clave
+            grabador.asistencia = m.asistencia
+        }
+        arrancarPrimerPlano()
+    }
+
     /* ------------------------------------------------------- primer plano */
 
     private fun crearCanal() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val canal = NotificationChannel(CANAL, "Grabación de Quémo", NotificationManager.IMPORTANCE_LOW)
-            canal.description = "Mantiene el GPS vivo mientras grabas"
+            val canal = NotificationChannel(CANAL, "Grabación de Quémo", NotificationManager.IMPORTANCE_DEFAULT)
+            canal.description = "Mantiene el GPS vivo y deja elegir la modalidad"
+            canal.setSound(null, null)
+            canal.enableVibration(false)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(canal)
         }
     }
@@ -414,30 +283,57 @@ class BurbujaService : Service() {
         val abrir = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val alternarPi = PendingIntent.getService(
-            this, 1, Intent(this, BurbujaService::class.java).setAction(ACCION_ALTERNAR),
-            PendingIntent.FLAG_IMMUTABLE
+
+        val rv = RemoteViews(packageName, R.layout.notificacion)
+        rv.setTextViewText(
+            R.id.titulo,
+            if (grabador.grabando) "Grabando · ${modo.emoji} ${modo.corto}" else "Burbuja lista · ${modo.emoji} ${modo.corto}",
         )
-        val modoPi = PendingIntent.getService(
-            this, 2, Intent(this, BurbujaService::class.java).setAction(ACCION_MODO),
-            PendingIntent.FLAG_IMMUTABLE
+        rv.setTextViewText(
+            R.id.subtitulo,
+            if (grabador.grabando) "Toca el botón redondo para acabar" else "Toca el botón redondo para empezar",
         )
+
+        Modo.EN_FILA.forEachIndexed { i, m ->
+            rv.setTextViewText(idsIcono[i], m.emoji)
+            rv.setTextViewText(idsTexto[i], m.corto)
+            rv.setInt(idsChip[i], "setBackgroundResource",
+                if (m == modo) R.drawable.chip_elegido else R.drawable.chip_fondo)
+            rv.setTextColor(idsTexto[i], if (m == modo) EXITO else TENUE)
+            rv.setTextColor(idsIcono[i], if (m == modo) EXITO else TEXTO)
+            // cada botón lleva su índice y su requestCode: así Android no los confunde
+            rv.setOnClickPendingIntent(idsChip[i], PendingIntent.getService(
+                this, 10 + i,
+                Intent(this, BurbujaService::class.java).setAction(ACCION_MODO)
+                    .putExtra(EXTRA_INDICE, i),
+                PendingIntent.FLAG_IMMUTABLE,
+            ))
+        }
+
+        rv.setOnClickPendingIntent(R.id.cerrar, PendingIntent.getService(
+            this, 20,
+            Intent(this, BurbujaService::class.java).setAction(ACCION_CERRAR),
+            PendingIntent.FLAG_IMMUTABLE,
+        ))
+
         val n = Notification.Builder(this, CANAL)
-            .setContentTitle(if (grabador.grabando) "Grabando · ${modo.corto}" else "Burbuja lista")
-            .setContentText(if (grabador.grabando) "Toca para acabar" else "Toca para empezar")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setCustomContentView(rv)
+            .setStyle(Notification.DecoratedCustomViewStyle())
             .setContentIntent(abrir)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, if (grabador.grabando) "Acabar" else "Empezar", alternarPi).build())
-            .addAction(Notification.Action.Builder(null, "Modalidad", modoPi).build())
+            .setOnlyAlertOnce(true)
             .build()
+
+        // el ▁ en la barra de estado, para ver que sigue viva sin abrir la cortinilla
+        n.priority = Notification.PRIORITY_LOW
         startForeground(AVISO, n)
     }
 
     override fun onDestroy() {
         mano.removeCallbacks(repintar)
         pararGps()
-        try { wm.removeView(raiz) } catch (_: Exception) { /* ya no estaba */ }
+        try { wm.removeView(boton) } catch (_: Exception) { /* ya no estaba */ }
         super.onDestroy()
     }
 }

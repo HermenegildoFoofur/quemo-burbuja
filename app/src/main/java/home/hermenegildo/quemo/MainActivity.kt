@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -17,15 +18,19 @@ import androidx.core.content.ContextCompat
 /**
  * La pantalla que se ve una vez: pedir los permisos y arrancar la burbuja.
  *
- * Tres cosas distintas, y hay que concederlas todas:
+ * Además lleva **diagnóstico**, que es lo que faltaba cuando la usuaria decía «no veo los
+ * recorridos»: el último intento de envío con su código, cuántos quedan en cola y dos botones
+ * para probar la conexión y reintentar a mano.
+ *
+ * Permisos que hacen falta, y son tres cosas distintas:
  *  1. ubicación (y «todo el tiempo», para que siga con la pantalla apagada);
- *  2. notificaciones (el aviso del servicio, Android 13+);
- *  3. dibujar encima de otras apps — es lo que permite la burbuja y se concede en un ajuste
- *     del sistema, no con un diálogo normal.
+ *  2. notificaciones (el aviso con las modalidades, Android 13+);
+ *  3. dibujar encima de otras apps — se concede en un ajuste del sistema, no con un diálogo.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var estado: TextView
+    private lateinit var diagnostico: TextView
     private lateinit var boton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,24 +39,35 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
         }
-        val titulo = TextView(this).apply {
-            text = "Burbuja de Quémo"
-            textSize = 22f
-        }
-        estado = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, 32, 0, 32)
-        }
+        raiz.addView(TextView(this).apply { text = "Burbuja de Quémo"; textSize = 22f })
+        estado = TextView(this).apply { textSize = 15f; setPadding(0, 28, 0, 20) }
+        raiz.addView(estado)
+
         boton = Button(this).apply {
             text = "Conceder permisos"
             setOnClickListener { pedir() }
         }
-        raiz.addView(titulo)
-        raiz.addView(estado)
         raiz.addView(boton)
+
+        raiz.addView(Button(this).apply {
+            text = "Probar la conexión con Quémo"
+            setOnClickListener { Thread { Api.probar(this@MainActivity); runOnUiThread { pintarEstado() } }.start() }
+        })
+        raiz.addView(Button(this).apply {
+            text = "Reenviar los pendientes"
+            setOnClickListener {
+                Thread {
+                    Cola.vaciar(this@MainActivity)
+                    runOnUiThread { pintarEstado() }
+                }.start()
+            }
+        })
+
+        diagnostico = TextView(this).apply { textSize = 13f; setPadding(0, 24, 0, 8) }
+        raiz.addView(ScrollView(this).apply { addView(diagnostico) })
+
         setContentView(raiz)
         pintarEstado()
-        // y al abrir, se reintenta lo que quedó sin enviar
         Thread { Cola.vaciar(this) }.start()
     }
 
@@ -77,11 +93,17 @@ class MainActivity : AppCompatActivity() {
             append(if (fina) "✓" else "·"); append(" ubicación\n")
             append(if (fondo) "✓" else "·"); append(" ubicación todo el rato (pantalla apagada)\n")
             append(if (encima) "✓" else "·"); append(" dibujar encima de otras apps\n")
-            val n = Cola.pendientes(this@MainActivity)
-            append("\n"); append(if (n == 0) "Sin recorridos pendientes" else "$n recorrido(s) esperando red")
         }
         boton.text = if (todoConcedido()) "Poner la burbuja" else "Conceder permisos"
         boton.setOnClickListener { if (todoConcedido()) arrancar() else pedir() }
+
+        val n = Cola.pendientes(this)
+        val ult = Api.ultimo(this).ifBlank { "todavía no se ha enviado nada" }
+        diagnostico.text = buildString {
+            append("Recorridos esperando: "); append(n); append("\n")
+            append("Último intento: "); append(ult); append("\n\n")
+            append("Servidor: "); append(BuildConfig.QUEMO_BASE_URL)
+        }
     }
 
     private fun pedir() {
@@ -93,10 +115,9 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             faltan += Manifest.permission.POST_NOTIFICATIONS
         }
-        if (faltan.isNotEmpty()) {
-            requestPermissions(faltan.toTypedArray(), 1)
-        }
-        // «todo el tiempo» se pide después (Android 11+ no lo da junto con el de primer plano)
+        if (faltan.isNotEmpty()) requestPermissions(faltan.toTypedArray(), 1)
+
+        // «todo el tiempo» va aparte (Android 11+ no lo da junto con el de primer plano)
         if (Build.VERSION.SDK_INT >= 29 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 2)

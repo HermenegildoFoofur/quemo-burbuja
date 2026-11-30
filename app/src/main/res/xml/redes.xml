@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  El servicio se alcanza por Tailscale (https, siempre vale) y, si no hay tailnet,
+  por la red de casa en http. Android bloquea http por defecto: se permite SOLO a la IP del
+  servidor en la LAN, no a Internet.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.0.103</domain>
+    </domain-config>
+</network-security-config>
