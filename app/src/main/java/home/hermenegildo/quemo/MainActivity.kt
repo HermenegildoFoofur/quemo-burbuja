@@ -39,7 +39,16 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
         }
-        raiz.addView(TextView(this).apply { text = "Burbuja de Quémo"; textSize = 22f })
+        raiz.addView(TextView(this).apply {
+            text = "Burbuja de Quémo"
+            textSize = 22f
+        })
+        // la versión, bien visible: con varias APK repartidas, saber cuál está puesta es lo primero
+        raiz.addView(TextView(this).apply {
+            text = "versión ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            textSize = 13f
+            setPadding(0, 4, 0, 0)
+        })
         estado = TextView(this).apply { textSize = 15f; setPadding(0, 28, 0, 20) }
         raiz.addView(estado)
 
@@ -103,6 +112,7 @@ class MainActivity : AppCompatActivity() {
             append("Recorridos esperando: "); append(n); append("\n")
             append("Último intento: "); append(ult); append("\n\n")
             append("Servidor: "); append(BuildConfig.QUEMO_BASE_URL)
+            append("\nRuta: "); append("/api/actividad")
         }
     }
 
