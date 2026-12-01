@@ -71,6 +71,7 @@ class BurbujaService : Service() {
         const val ACCION_MODO = "home.hermenegildo.quemo.MODO"
         const val ACCION_CERRAR = "home.hermenegildo.quemo.CERRAR"
         const val ACCION_CONTINUAR = "home.hermenegildo.quemo.CONTINUAR"
+        const val ACCION_OCULTAR = "home.hermenegildo.quemo.OCULTAR"
         private const val CADA_RESPALDO_MS = 30_000L
 
         // Las mismas medidas que la web: 56 px de burbuja y 104 px de radio de abanico.
@@ -111,6 +112,7 @@ class BurbujaService : Service() {
             ACCION_MODO -> if (abierto) cerrarAbanico() else abrirAbanico()
             ACCION_CERRAR -> cerrar()
             ACCION_CONTINUAR -> continuarGuardado()
+            ACCION_OCULTAR -> if (oculto) sacar() else esconder()
         }
         arrancarPrimerPlano()
         return START_STICKY
@@ -343,10 +345,26 @@ class BurbujaService : Service() {
     /** Al soltarla: si queda cerca de un lado se esconde, asomando para poder sacarla. */
     private fun imantar() {
         val pantalla = resources.displayMetrics.widthPixels
-        val q = Borde.alSoltar(params.x, dp(DP_GRANDE), pantalla, dp(Borde.ASOMO), dp(Borde.IMAN))
+        val iman = (pantalla / 4).coerceAtLeast(dp(Borde.IMAN))
+        val q = Borde.alSoltar(params.x, dp(DP_GRANDE), pantalla, dp(Borde.ASOMO), iman)
         params.x = q.x
         oculto = q.oculto
         wm.updateViewLayout(raiz, params)
+    }
+
+    /**
+     * Esconderla desde la notificación: al lado más cercano, dejando asomar un trozo.
+     * Es la vía que no depende del gesto (arrastrar al borde), por si el arrastre no se coge.
+     */
+    private fun esconder() {
+        val pantalla = resources.displayMetrics.widthPixels
+        val ancho = dp(DP_GRANDE)
+        val centro = params.x + ancho / 2
+        val asomo = dp(Borde.ASOMO)
+        params.x = if (centro < pantalla / 2) -ancho + asomo else pantalla - asomo
+        oculto = true
+        wm.updateViewLayout(raiz, params)
+        arrancarPrimerPlano()
     }
 
     /** Tocarla escondida la saca entera, sin empezar ni acabar nada. */
@@ -354,6 +372,7 @@ class BurbujaService : Service() {
         params.x = Borde.alMostrar(params.x, dp(DP_GRANDE), resources.displayMetrics.widthPixels)
         oculto = false
         wm.updateViewLayout(raiz, params)
+        arrancarPrimerPlano()
     }
 
     /* --------------------------------------------------------- grabación */
@@ -493,6 +512,11 @@ class BurbujaService : Service() {
             this, 1, Intent(this, BurbujaService::class.java).setAction(ACCION_ALTERNAR),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val ocultarPi = PendingIntent.getService(
+            this, 3,
+            Intent(this, BurbujaService::class.java).setAction(ACCION_OCULTAR),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         val cerrarPi = PendingIntent.getService(
             this, 2, Intent(this, BurbujaService::class.java).setAction(ACCION_CERRAR),
             PendingIntent.FLAG_IMMUTABLE
@@ -504,7 +528,8 @@ class BurbujaService : Service() {
             .setContentIntent(abrir)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, if (grabador.grabando) "Acabar" else "Empezar", alternarPi).build())
-            .addAction(Notification.Action.Builder(null, "Cerrar burbuja", cerrarPi).build())
+            .addAction(Notification.Action.Builder(null, if (oculto) "Mostrar burbuja" else "Ocultar burbuja", ocultarPi).build())
+            .addAction(Notification.Action.Builder(null, "Cerrar", cerrarPi).build())
             .build()
         startForeground(AVISO, n)
     }
