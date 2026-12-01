@@ -172,6 +172,10 @@ class Grabador(
     )
 
     fun aJson(): Map<String, Any> = mapOf(
+        /* Id estable: el mismo recorrido lleva siempre el mismo `id`, así reenviarlo (porque se
+           perdió la respuesta, porque se reanudó, o porque quedó en la cola) no lo duplica en
+           el historial. El servidor actualiza el que ya existe. */
+        "id" to "burbuja-${inicio}",
         "modo" to modo,
         "asistencia" to asistencia,
         "km" to round(km, 2),
