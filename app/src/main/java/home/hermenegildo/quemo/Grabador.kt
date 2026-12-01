@@ -134,6 +134,32 @@ class Grabador(
         return 2 * R * asin(sqrt(h.coerceIn(0.0, 1.0)))
     }
 
+    /** Copia del estado para el disco: lo justo para poder seguir donde se quedó. */
+    fun instantanea(): Instantanea = Instantanea(
+        modo = modo, asistencia = asistencia, inicio = inicio, km = km, peso = peso,
+        tiempoMovimiento = tiempoMovimiento, kmMovimiento = kmMovimiento, kcal = kcal,
+        puntos = puntos.toList(),
+    )
+
+    /** Vuelve a la vida desde una copia: mismo recorrido, mismas cuentas. */
+    fun reanudar(i: Instantanea) {
+        modo = i.modo
+        asistencia = i.asistencia
+        peso = i.peso
+        inicio = i.inicio
+        fin = 0
+        km = i.km
+        tiempoMovimiento = i.tiempoMovimiento
+        kmMovimiento = i.kmMovimiento
+        kcal = i.kcal
+        velActual = 0.0
+        ultimos3.clear()
+        puntos.clear()
+        puntos.addAll(i.puntos)
+        ultimoValido = i.puntos.lastOrNull()
+        grabando = true
+    }
+
     /** Los tramos, como los guarda el servicio: un tramo por modalidad. */
     fun tramos(): List<Map<String, Any>> = listOf(
         mapOf(

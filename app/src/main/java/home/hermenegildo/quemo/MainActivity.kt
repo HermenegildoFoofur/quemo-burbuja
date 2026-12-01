@@ -78,7 +78,37 @@ class MainActivity : AppCompatActivity() {
         setContentView(raiz)
         pintarEstado()
         Thread { Cola.vaciar(this) }.start()
+        // ¿quedó un recorrido a medias? (el móvil cerró la app mientras grababas)
+        preguntarSiSeguir()
     }
+
+    /**
+     * Si hay una copia de un recorrido sin acabar, se pregunta antes de nada: seguir donde se
+     * quedó o tirarla. La copia la escribe el servicio cada 30 s mientras graba.
+     */
+    private fun preguntarSiSeguir() {
+        val i = Guardado.leer(this) ?: return
+        val km = String.format(java.util.Locale.getDefault(), "%.2f", i.km)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Hay un recorrido sin acabar")
+            .setMessage("Del ${hora(i.inicio)} · $km km · ${i.minutos()} min\n\n¿Lo continúo o lo dejo?")
+            .setPositiveButton("Continuar") { _, _ ->
+                startForegroundService(
+                    Intent(this, BurbujaService::class.java)
+                        .setAction(BurbujaService.ACCION_CONTINUAR)
+                )
+                pintarEstado()
+            }
+            .setNegativeButton("Dejarlo") { _, _ ->
+                Guardado.borrar(this)
+                pintarEstado()
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun hora(ms: Long): String =
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
 
     override fun onResume() {
         super.onResume()
@@ -109,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         val n = Cola.pendientes(this)
         val ult = Api.ultimo(this).ifBlank { "todavía no se ha enviado nada" }
         diagnostico.text = buildString {
+            append("Recorrido en curso guardado: "); append(if (Guardado.hay(this@MainActivity)) "sí" else "no"); append("\n")
             append("Recorridos esperando: "); append(n); append("\n")
             append("Último intento: "); append(ult); append("\n\n")
             append("Servidor: "); append(BuildConfig.QUEMO_BASE_URL)

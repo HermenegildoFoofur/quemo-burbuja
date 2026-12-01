@@ -60,6 +60,7 @@ class BurbujaService : Service() {
     private var lm: LocationManager? = null
     private var escucha: android.location.LocationListener? = null
     private var arrastrando = false
+    private var oculto = false
     private var desdeX = 0f
     private var desdeY = 0f
 
@@ -69,6 +70,8 @@ class BurbujaService : Service() {
         const val ACCION_ALTERNAR = "home.hermenegildo.quemo.ALTERNAR"
         const val ACCION_MODO = "home.hermenegildo.quemo.MODO"
         const val ACCION_CERRAR = "home.hermenegildo.quemo.CERRAR"
+        const val ACCION_CONTINUAR = "home.hermenegildo.quemo.CONTINUAR"
+        private const val CADA_RESPALDO_MS = 30_000L
 
         // Las mismas medidas que la web: 56 px de burbuja y 104 px de radio de abanico.
         private const val DP_GRANDE = 62
@@ -107,6 +110,7 @@ class BurbujaService : Service() {
             ACCION_ALTERNAR -> alternar()
             ACCION_MODO -> if (abierto) cerrarAbanico() else abrirAbanico()
             ACCION_CERRAR -> cerrar()
+            ACCION_CONTINUAR -> continuarGuardado()
         }
         arrancarPrimerPlano()
         return START_STICKY
@@ -236,7 +240,9 @@ class BurbujaService : Service() {
                 true
             }
             MotionEvent.ACTION_UP -> {
-                if (!arrastrando) alPulsar()
+                if (arrastrando) imantar()
+                else if (oculto) sacar()
+                else alPulsar()
                 true
             }
             else -> false
@@ -332,6 +338,24 @@ class BurbujaService : Service() {
         refrescarTodo()
     }
 
+    /* --------------------------------------------------------------- borde */
+
+    /** Al soltarla: si queda cerca de un lado se esconde, asomando para poder sacarla. */
+    private fun imantar() {
+        val pantalla = resources.displayMetrics.widthPixels
+        val q = Borde.alSoltar(params.x, dp(DP_GRANDE), pantalla, dp(Borde.ASOMO), dp(Borde.IMAN))
+        params.x = q.x
+        oculto = q.oculto
+        wm.updateViewLayout(raiz, params)
+    }
+
+    /** Tocarla escondida la saca entera, sin empezar ni acabar nada. */
+    private fun sacar() {
+        params.x = Borde.alMostrar(params.x, dp(DP_GRANDE), resources.displayMetrics.widthPixels)
+        oculto = false
+        wm.updateViewLayout(raiz, params)
+    }
+
     /* --------------------------------------------------------- grabación */
 
     private fun alternar() {
@@ -350,6 +374,8 @@ class BurbujaService : Service() {
 
     private fun acabar() {
         mano.removeCallbacks(repintar)
+        mano.removeCallbacks(respaldar)
+        Guardado.borrar(this)
         pararGps()
         grabador.acabar()
         refrescarTodo()
@@ -373,6 +399,35 @@ class BurbujaService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }, if (estaba) 2500 else 0)
+    }
+
+    /**
+     * Copia del recorrido en curso cada 30 s. Si el móvil mata el servicio, al abrir la app se
+     * ofrece seguir con lo grabado en vez de perderlo.
+     */
+    private val respaldar = object : Runnable {
+        override fun run() {
+            if (!grabador.grabando) return
+            Guardado.guardar(this@BurbujaService, grabador.instantanea())
+            mano.postDelayed(this, CADA_RESPALDO_MS)
+        }
+    }
+
+    /** Sigue un recorrido que quedó guardado (el móvil cerró la app a mitad). */
+    private fun continuarGuardado() {
+        val i = Guardado.leer(this) ?: return
+        grabador.reanudar(i)
+        modo = Modo.de(i.modo, i.asistencia)
+        escucharGps()
+        refrescarTodo()
+        arrancarPrimerPlano()
+        mano.post(repintar)
+        mano.post(respaldar)
+        aviso("Sigo el recorrido donde lo dejaste")
+    }
+
+    private fun aviso(texto: String) {
+        android.widget.Toast.makeText(this, texto, android.widget.Toast.LENGTH_LONG).show()
     }
 
     private val repintar = object : Runnable {

@@ -13,8 +13,8 @@ android {
         applicationId = "home.hermenegildo.quemo"
         minSdk = 26              // burbuja de ventana propia (TYPE_APPLICATION_OVERLAY)
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0"
+        versionCode = 11
+        versionName = "1.1"
 
         // La URL y el token entran al compilar, desde local.properties (nunca al repositorio)
         val props = Properties()
