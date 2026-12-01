@@ -60,7 +60,7 @@ class BurbujaService : Service() {
     private var lm: LocationManager? = null
     private var escucha: android.location.LocationListener? = null
     private var arrastrando = false
-    private var oculto = false
+    private var visible = true
     private var desdeX = 0f
     private var desdeY = 0f
 
@@ -112,7 +112,7 @@ class BurbujaService : Service() {
             ACCION_MODO -> if (abierto) cerrarAbanico() else abrirAbanico()
             ACCION_CERRAR -> cerrar()
             ACCION_CONTINUAR -> continuarGuardado()
-            ACCION_OCULTAR -> if (oculto) sacar() else esconder()
+            ACCION_OCULTAR -> if (visible) ocultarBurbuja() else mostrarBurbuja()
         }
         arrancarPrimerPlano()
         return START_STICKY
@@ -242,9 +242,7 @@ class BurbujaService : Service() {
                 true
             }
             MotionEvent.ACTION_UP -> {
-                if (arrastrando) imantar()
-                else if (oculto) sacar()
-                else alPulsar()
+                if (!arrastrando) alPulsar()
                 true
             }
             else -> false
@@ -342,36 +340,23 @@ class BurbujaService : Service() {
 
     /* --------------------------------------------------------------- borde */
 
-    /** Al soltarla: si queda cerca de un lado se esconde, asomando para poder sacarla. */
-    private fun imantar() {
-        val pantalla = resources.displayMetrics.widthPixels
-        val iman = (pantalla / 4).coerceAtLeast(dp(Borde.IMAN))
-        val q = Borde.alSoltar(params.x, dp(DP_GRANDE), pantalla, dp(Borde.ASOMO), iman)
-        params.x = q.x
-        oculto = q.oculto
-        wm.updateViewLayout(raiz, params)
-    }
-
     /**
-     * Esconderla desde la notificación: al lado más cercano, dejando asomar un trozo.
-     * Es la vía que no depende del gesto (arrastrar al borde), por si el arrastre no se coge.
+     * Ocultar del todo la burbuja desde la notificación: se quita de la pantalla y **el
+     * servicio sigue vivo**, grabando si estaba grabando. Para volver a verla, el mismo botón
+     * (que pasa a decir «Mostrar burbuja»).
      */
-    private fun esconder() {
-        val pantalla = resources.displayMetrics.widthPixels
-        val ancho = dp(DP_GRANDE)
-        val centro = params.x + ancho / 2
-        val asomo = dp(Borde.ASOMO)
-        params.x = if (centro < pantalla / 2) -ancho + asomo else pantalla - asomo
-        oculto = true
-        wm.updateViewLayout(raiz, params)
+    private fun ocultarBurbuja() {
+        if (!visible) return
+        try { wm.removeView(raiz) } catch (_: Exception) { /* ya no estaba */ }
+        visible = false
         arrancarPrimerPlano()
     }
 
-    /** Tocarla escondida la saca entera, sin empezar ni acabar nada. */
-    private fun sacar() {
-        params.x = Borde.alMostrar(params.x, dp(DP_GRANDE), resources.displayMetrics.widthPixels)
-        oculto = false
-        wm.updateViewLayout(raiz, params)
+    /** Y sacarla otra vez, en el mismo sitio donde estaba. */
+    private fun mostrarBurbuja() {
+        if (visible) return
+        try { wm.addView(raiz, params) } catch (_: Exception) { /* ya estaba */ }
+        visible = true
         arrancarPrimerPlano()
     }
 
@@ -414,7 +399,7 @@ class BurbujaService : Service() {
         val estaba = grabador.grabando
         if (estaba) acabar()
         mano.postDelayed({
-            try { wm.removeView(raiz) } catch (_: Exception) { /* ya no estaba */ }
+            if (visible) try { wm.removeView(raiz) } catch (_: Exception) { /* ya no estaba */ }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }, if (estaba) 2500 else 0)
@@ -528,7 +513,7 @@ class BurbujaService : Service() {
             .setContentIntent(abrir)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, if (grabador.grabando) "Acabar" else "Empezar", alternarPi).build())
-            .addAction(Notification.Action.Builder(null, if (oculto) "Mostrar burbuja" else "Ocultar burbuja", ocultarPi).build())
+            .addAction(Notification.Action.Builder(null, if (visible) "Ocultar burbuja" else "Mostrar burbuja", ocultarPi).build())
             .addAction(Notification.Action.Builder(null, "Cerrar", cerrarPi).build())
             .build()
         startForeground(AVISO, n)
