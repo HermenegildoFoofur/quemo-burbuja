@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var campoCuenta: EditText
     private lateinit var estadoCuenta: TextView
     private lateinit var botonCuenta: Button
+    private lateinit var cajaCuentas: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,12 +56,15 @@ class MainActivity : AppCompatActivity() {
         })
         // --- almacén: la dirección de remoteStorage y el permiso ---
         raiz.addView(TextView(this).apply {
-            text = "Tu almacén de recorridos"
+            text = "Tus almacenes de recorridos"
             textSize = 17f
             setPadding(0, 24, 0, 4)
         })
         estadoCuenta = TextView(this).apply { textSize = 14f; setPadding(0, 0, 0, 8) }
         raiz.addView(estadoCuenta)
+        // un renglón por almacén guardado: se toca para usarlo, ✕ para olvidarlo
+        cajaCuentas = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        raiz.addView(cajaCuentas)
         campoCuenta = EditText(this).apply {
             hint = "usuario@servidor"
             inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -150,6 +154,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 estadoCuenta.text = texto
                 pintarEstado()
+                pintarCuentas()
                 Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
             }
         }.start()
@@ -167,6 +172,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         pintarEstado()
+        pintarCuentas()
     }
 
     private fun todoConcedido(): Boolean {
@@ -175,6 +181,43 @@ class MainActivity : AppCompatActivity() {
         val notis = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         return fina && encima && notis
+    }
+
+    /** La lista de almacenes: el que está en uso, marcado; los demás, a un toque. */
+    private fun pintarCuentas() {
+        val todas = Cuenta.lista(this)
+        val activa = Cuenta.activa(this)
+        cajaCuentas.removeAllViews()
+        estadoCuenta.text = if (todas.isEmpty()) {
+            "ninguno todavía: escribe la dirección y dale a Añadir"
+        } else {
+            "en uso: ${activa.ifBlank { todas.first().dir }}"
+        }
+        for (c in todas) {
+            val fila = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 6, 0, 6)
+            }
+            val elegir = Button(this).apply {
+                text = if (c.dir == activa) "✓ ${c.dir}" else c.dir
+                textSize = 13f
+                setOnClickListener {
+                    Cuenta.cambiar(this@MainActivity, c.dir)
+                    pintarCuentas()
+                    Toast.makeText(this@MainActivity, "Ahora guardo en ${c.dir}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            fila.addView(elegir, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            fila.addView(Button(this).apply {
+                text = "✕"
+                textSize = 13f
+                setOnClickListener {
+                    Cuenta.olvidar(this@MainActivity, c.dir)
+                    pintarCuentas()
+                }
+            })
+            cajaCuentas.addView(fila)
+        }
     }
 
     private fun pintarEstado() {
@@ -187,14 +230,8 @@ class MainActivity : AppCompatActivity() {
             append(if (fondo) "✓" else "·"); append(" ubicación todo el rato (pantalla apagada)\n")
             append(if (encima) "✓" else "·"); append(" dibujar encima de otras apps\n")
         }
-        val cuenta = Cuenta.cargar(this)
-        estadoCuenta.text = if (cuenta != null) {
-            "conectado: ${cuenta.dir}"
-        } else {
-            "sin almacén: escribe la dirección y dale a Conectar"
-        }
-        botonCuenta.text = if (cuenta != null) "Cambiar de almacén" else "Conectar almacén"
-        campoCuenta.visibility = if (cuenta != null) android.view.View.GONE else android.view.View.VISIBLE
+        botonCuenta.text = "Añadir almacén"
+        pintarCuentas()
         boton.text = if (todoConcedido()) "Poner la burbuja" else "Conceder permisos"
         boton.setOnClickListener { if (todoConcedido()) arrancar() else pedir() }
 

@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Lo que se puede comprobar sin móvil ni red: direcciones, PKCE y URLs del permiso. */
+/** Lo que se puede comprobar sin móvil ni red: direcciones, PKCE, URLs y la lista de almacenes. */
 class CuentaTest {
 
     @Test
@@ -57,5 +57,36 @@ class CuentaTest {
             "https://casa.test/remotemongo/storage/adela/quemo/actividades/burbuja-1.json",
             Cuenta.urlDocumento("https://casa.test/remotemongo/storage/adela/", "burbuja-1"),
         )
+    }
+
+    /* ------------------------------------------------- varios almacenes guardados */
+
+    @Test
+    fun se_pueden_guardar_varios_almacenes_y_cambiar_entre_ellos() {
+        var json = ""
+        json = Cuenta.guardarEnLista(json, Cuenta.Datos("ana@uno.test", "https://uno.test/storage/ana/", "tA"))
+        json = Cuenta.guardarEnLista(json, Cuenta.Datos("bea@dos.test", "https://dos.test/storage/bea", "tB"))
+
+        val lista = Cuenta.leerLista(json)
+        assertEquals(2, lista.size)
+        assertEquals("ana@uno.test", lista[0].dir)
+        // la barra final del almacén se quita al guardar
+        assertEquals("https://uno.test/storage/ana", lista[0].href)
+
+        // volver a conectar el mismo almacén lo actualiza, no lo duplica
+        json = Cuenta.guardarEnLista(json, Cuenta.Datos("ana@uno.test", "https://uno.test/storage/ana", "tA2"))
+        assertEquals(2, Cuenta.leerLista(json).size)
+        assertEquals("tA2", Cuenta.leerLista(json).first { it.dir == "ana@uno.test" }.token)
+
+        // olvidar uno deja el otro
+        json = Cuenta.quitarDeLista(json, "bea@dos.test")
+        assertEquals(listOf("ana@uno.test"), Cuenta.leerLista(json).map { it.dir })
+    }
+
+    @Test
+    fun una_lista_rota_o_vacia_no_rompe_nada() {
+        assertEquals(0, Cuenta.leerLista("").size)
+        assertEquals(0, Cuenta.leerLista("{no es json").size)
+        assertEquals(0, Cuenta.leerLista("[{\"dir\":\"\",\"href\":\"\",\"token\":\"\"}]").size)
     }
 }

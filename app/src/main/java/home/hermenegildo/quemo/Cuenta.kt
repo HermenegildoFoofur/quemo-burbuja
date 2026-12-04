@@ -3,6 +3,7 @@ package home.hermenegildo.quemo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -13,9 +14,10 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * El almacén remoteStorage de la persona: dirección `usuario@servidor`, permiso y token.
+ * Los almacenes remoteStorage de la persona: dirección `usuario@servidor`, permiso y token.
  *
- * El permiso se pide una vez y sin teclear contraseñas en la app: se abre el navegador en el
+ * Puede haber varios guardados en el móvil y se cambia entre ellos cuando se quiera. El
+ * permiso se pide una vez y sin teclear contraseñas en la app: se abre el navegador en el
  * servidor de la persona, ella da el permiso, y el servidor devuelve la app por `quemo://oauth`
  * con un código. El código se canjea aquí mismo por el token (PKCE, como manda la spec).
  */
@@ -30,17 +32,50 @@ object Cuenta {
 
     data class Datos(val dir: String, val href: String, val token: String)
 
-    /* ------------------------------------------------------------ lo guardado */
+    /* ------------------------------------------------------- varios almacenes */
 
-    fun cargar(ctx: Context): Datos? {
+    /** Lee la lista guardada. Si hay una versión vieja de un solo almacén, la recoge. */
+    fun lista(ctx: Context): List<Datos> {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val dir = p.getString("dir", "").orEmpty()
-        val href = (p.getString("href", "").orEmpty()).trimEnd('/')
-        val token = p.getString("token", "").orEmpty()
-        return if (dir.isNotBlank() && href.isNotBlank() && token.isNotBlank()) Datos(dir, href, token) else null
+        val crudo = p.getString("cuentas", "").orEmpty()
+        val salida = leerLista(crudo).toMutableList()
+        if (salida.isEmpty()) {
+            val dir = p.getString("dir", "").orEmpty()
+            val href = p.getString("href", "").orEmpty().trimEnd('/')
+            val token = p.getString("token", "").orEmpty()
+            if (dir.isNotBlank() && href.isNotBlank() && token.isNotBlank()) {
+                salida += Datos(dir, href, token)
+            }
+        }
+        return salida
     }
 
-    fun olvidar(ctx: Context) {
+    /** La que se está usando. Null si no hay ninguna. */
+    fun cargar(ctx: Context): Datos? {
+        val todas = lista(ctx)
+        if (todas.isEmpty()) return null
+        val activa = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("activa", "").orEmpty()
+        return todas.firstOrNull { it.dir == activa } ?: todas.first()
+    }
+
+    fun activa(ctx: Context): String = cargar(ctx)?.dir.orEmpty()
+
+    /** Cambiar de almacén: a partir de aquí los recorridos van a este. */
+    fun cambiar(ctx: Context, dir: String) {
+        if (lista(ctx).none { it.dir == dir }) return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("activa", dir).apply()
+    }
+
+    /** Olvidar un almacén (sus recorridos siguen en su servidor). */
+    fun olvidar(ctx: Context, dir: String) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val quedan = lista(ctx).filterNot { it.dir == dir }
+        val activa = if (p.getString("activa", "") == dir) (quedan.firstOrNull()?.dir ?: "") else p.getString("activa", "")
+        p.edit().putString("cuentas", aJson(quedan)).putString("activa", activa.orEmpty()).apply()
+    }
+
+    fun olvidarTodo(ctx: Context) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -49,6 +84,39 @@ object Cuenta {
         val d = cargar(ctx) ?: return "sin almacén conectado"
         return "almacén: ${d.dir}"
     }
+
+    /* ------------------------------------------------ lista como texto (probado) */
+
+    fun leerLista(json: String): List<Datos> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val dir = o.optString("dir", "")
+                val href = o.optString("href", "").trimEnd('/')
+                val token = o.optString("token", "")
+                if (dir.isBlank() || href.isBlank() || token.isBlank()) null else Datos(dir, href, token)
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    fun aJson(cuentas: List<Datos>): String {
+        val arr = JSONArray()
+        for (c in cuentas) {
+            arr.put(JSONObject().put("dir", c.dir).put("href", c.href.trimEnd('/')).put("token", c.token))
+        }
+        return arr.toString()
+    }
+
+    /** Añade o reemplaza por dirección (conectar de nuevo el mismo almacén no lo duplica). */
+    fun guardarEnLista(json: String, nueva: Datos): String {
+        val lista = leerLista(json).filterNot { it.dir == nueva.dir }.toMutableList()
+        lista += nueva.copy(href = nueva.href.trimEnd('/'))
+        return aJson(lista)
+    }
+
+    fun quitarDeLista(json: String, dir: String): String = aJson(leerLista(json).filterNot { it.dir == dir })
 
     /* --------------------------------------------------------- piezas sueltas */
 
@@ -138,7 +206,7 @@ object Cuenta {
 
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("pendiente", dir)
-            .putString("href", href)
+            .putString("hrefPendiente", href)
             .putString("auth", auth)
             .putString("verifier", verificador)
             .putString("estado", estado)
@@ -150,7 +218,7 @@ object Cuenta {
         return "Te llevo a ${dir} para que des el permiso…"
     }
 
-    /** Vuelta del permiso: se canjea el código por el token y se guarda. */
+    /** Vuelta del permiso: se canjea el código por el token y se guarda (o se actualiza). */
     fun recibir(ctx: Context, uri: Uri): String {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val codigo = uri.getQueryParameter("code") ?: return "la vuelta no traía código"
@@ -160,6 +228,7 @@ object Cuenta {
         val verificador = p.getString("verifier", "").orEmpty()
         val auth = p.getString("auth", "").orEmpty()
         val dir = p.getString("pendiente", "").orEmpty()
+        val href = p.getString("hrefPendiente", "").orEmpty().trimEnd('/')
         if (verificador.isEmpty() || auth.isEmpty() || dir.isEmpty()) return "no hay un permiso a medias que completar"
 
         val cuerpo = "grant_type=authorization_code" +
@@ -184,12 +253,12 @@ object Cuenta {
         val token = try { JSONObject(respuesta).optString("access_token", "") } catch (_: Exception) { "" }
         if (token.isBlank()) return "el servidor no dio permiso (HTTP $codigoHttp)"
 
-        val href = (p.getString("href", "").orEmpty()).trimEnd('/')
+        val cuentas = guardarEnLista(p.getString("cuentas", "").orEmpty(), Datos(dir, href, token))
         p.edit()
-            .putString("dir", dir)
-            .putString("href", href)
-            .putString("token", token)
-            .remove("pendiente").remove("verifier").remove("estado").remove("auth")
+            .putString("cuentas", cuentas)
+            .putString("activa", dir)
+            .remove("pendiente").remove("hrefPendiente").remove("verifier").remove("estado").remove("auth")
+            .remove("dir").remove("href").remove("token")
             .apply()
         return "permiso guardado: $dir"
     }
