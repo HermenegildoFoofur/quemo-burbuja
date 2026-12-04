@@ -13,33 +13,78 @@ import java.util.Locale
 /** Lo que pasó con un envío, para poder decidir si se reintenta o se descarta. */
 data class Resultado(val ok: Boolean, val reintentar: Boolean, val motivo: String)
 
-/** Un POST a Quémo. Sin librerías: la app no necesita nada más. */
+/**
+ * El envío de un recorrido.
+ *
+ * Con remoteStorage no hay servidor al que mandarlo: el recorrido se escribe como documento
+ * en el almacén de la persona (`quemo/actividades/<id>.json`), que es exactamente donde lo
+ * busca la app web. Se da por bueno solo con 2xx; un 401/403 significa que el permiso ya no
+ * vale y reintentar no arregla nada.
+ */
 object Api {
 
+    // Queda el camino antiguo (servidor propio) para quien compile con local.properties.
     private const val BASE = BuildConfig.QUEMO_BASE_URL
     private const val TOKEN = BuildConfig.QUEMO_TOKEN
 
-    /**
-     * Manda el recorrido. Solo se da por bueno si el servicio contesta 2xx **y** un JSON con
-     * `ok: true`: con `/actividad` (sin `/api`) el servidor devolvía la página web con un 200 y
-     * el recorrido se perdía. Un 200 no basta.
-     */
     fun enviar(ctx: Context, actividad: Map<String, Any>): Resultado {
-        val cuerpo = try {
-            JSONObject(actividad).toString()
-        } catch (e: Exception) {
-            return Resultado(false, false, "no se pudo preparar el JSON (${e.javaClass.simpleName})")
+        val cuenta = Cuenta.cargar(ctx)
+        val r = if (cuenta != null) {
+            aAlmacen(cuenta, actividad)
+        } else if (BASE.isNotBlank() && TOKEN.isNotBlank()) {
+            alServidor(actividad)
+        } else {
+            Resultado(false, true, "sin almacén: conecta tu remoteStorage")
         }
-        val r = intenta("$BASE/api/actividad", cuerpo)
         apunta(ctx, if (r.ok) "guardado ✓" else r.motivo)
         if (!r.ok) aviso(ctx, r.motivo)
         return r
     }
 
-    /** Un intento contra la API. Devuelve si se guardó y, si no, si tiene sentido reintentar. */
-    private fun intenta(direccion: String, cuerpo: String): Resultado {
+    /** Escribe el recorrido en el remoteStorage de la persona. */
+    private fun aAlmacen(cuenta: Cuenta.Datos, actividad: Map<String, Any>): Resultado {
+        val id = (actividad["id"] as? String)?.ifBlank { null } ?: "burbuja-${System.currentTimeMillis()}"
+        val cuerpo = try {
+            JSONObject(actividad).put("id", id).toString()
+        } catch (e: Exception) {
+            return Resultado(false, false, "no se pudo preparar el JSON (${e.javaClass.simpleName})")
+        }
         return try {
-            val conexion = (URL(direccion).openConnection() as HttpURLConnection).apply {
+            val conexion = (URL(Cuenta.urlDocumento(cuenta.href, id)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 25000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Authorization", "Bearer ${cuenta.token}")
+            }
+            OutputStreamWriter(conexion.outputStream, "UTF-8").use { it.write(cuerpo) }
+            val codigo = conexion.responseCode
+            // en un 4xx el flujo bueno es errorStream; leer inputStream lanza excepción
+            val flujo = if (codigo in 200..299) conexion.inputStream else conexion.errorStream
+            val respuesta = flujo?.bufferedReader()?.use { it.readText() } ?: ""
+            conexion.disconnect()
+
+            when {
+                codigo in 200..299 -> Resultado(true, false, "guardado ✓")
+                codigo == 401 || codigo == 403 -> Resultado(false, false, "permiso caducado: vuelve a conectar el almacén")
+                codigo in 400..499 -> Resultado(false, false, "descartado: HTTP $codigo ${respuesta.take(60)}")
+                else -> Resultado(false, true, "HTTP $codigo ${respuesta.take(40)}")
+            }
+        } catch (e: Exception) {
+            Resultado(false, true, "sin red (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** Camino antiguo: POST al Quémo de casa. Solo si se compiló con URL y token. */
+    private fun alServidor(actividad: Map<String, Any>): Resultado {
+        val cuerpo = try {
+            JSONObject(actividad).toString()
+        } catch (e: Exception) {
+            return Resultado(false, false, "no se pudo preparar el JSON (${e.javaClass.simpleName})")
+        }
+        return try {
+            val conexion = (URL("$BASE/api/actividad").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 15000
@@ -48,23 +93,16 @@ object Api {
                 setRequestProperty("X-Token", TOKEN)
             }
             OutputStreamWriter(conexion.outputStream, "UTF-8").use { it.write(cuerpo) }
-
             val codigo = conexion.responseCode
-            // OJO: en un 4xx el flujo bueno es errorStream; leer inputStream lanza
-            // FileNotFoundException y eso se leía como «sin red» (y no lo era).
             val flujo = if (codigo in 200..299) conexion.inputStream else conexion.errorStream
             val respuesta = flujo?.bufferedReader()?.use { it.readText() } ?: ""
             conexion.disconnect()
-
             val json = try { JSONObject(respuesta) } catch (_: Exception) { null }
             val ok = json?.optBoolean("ok", false) ?: false
             val error = json?.optString("error", "") ?: ""
-            val detalle = json?.optString("detalle", "") ?: ""
-
             when {
                 codigo in 200..299 && ok -> Resultado(true, false, "guardado ✓")
-                // 4xx (salvo 409 «sin peso»): el cuerpo no sirve, reintentarlo no arregla nada
-                codigo == 409 -> Resultado(false, true, "HTTP 409 · $error $detalle".trim())
+                codigo == 409 -> Resultado(false, true, "HTTP 409 · $error".trim())
                 codigo in 400..499 -> Resultado(false, false, "descartado: HTTP $codigo · $error")
                 else -> Resultado(false, true, "HTTP $codigo · ${error.ifBlank { respuesta.take(40) }}")
             }
@@ -77,27 +115,39 @@ object Api {
     fun ultimo(ctx: Context): String =
         ctx.getSharedPreferences("quemo", Context.MODE_PRIVATE).getString("ultimoEnvio", "") ?: ""
 
-    /** Una petición barata de solo lectura, para saber si el servidor se alcanza. */
+    /** Una lectura barata del almacén, para saber si el permiso sigue valiendo. */
     fun probar(ctx: Context): String {
-        return try {
-            val conexion = (URL("$BASE/api/peso").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
-                setRequestProperty("X-Token", TOKEN)
+        val cuenta = Cuenta.cargar(ctx)
+        val texto = if (cuenta == null) {
+            "sin almacén: escribe usuario@servidor y dale a Conectar"
+        } else {
+            try {
+                val url = cuenta.href.trimEnd('/') + "/quemo/actividades/"
+                val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("Authorization", "Bearer ${cuenta.token}")
+                    setRequestProperty("Accept", "application/ld+json")
+                }
+                val codigo = conexion.responseCode
+                val cuerpo = (if (codigo in 200..299) conexion.inputStream else conexion.errorStream)
+                    ?.bufferedReader()?.use { it.readText() } ?: ""
+                conexion.disconnect()
+                val cuantos = try {
+                    JSONObject(cuerpo).optJSONObject("items")?.length() ?: 0
+                } catch (_: Exception) { 0 }
+                when (codigo) {
+                    200 -> "conexión: HTTP 200 · $cuantos recorridos en el almacén"
+                    401, 403 -> "conexión: HTTP $codigo · el permiso ya no vale, vuelve a conectar"
+                    else -> "conexión: HTTP $codigo ${cuerpo.take(50)}"
+                }
+            } catch (e: Exception) {
+                "conexión: ${e.javaClass.simpleName} (sin red o sin Tailscale)"
             }
-            val codigo = conexion.responseCode
-            val flujo = if (codigo in 200..299) conexion.inputStream else conexion.errorStream
-            val cuerpo = flujo?.bufferedReader()?.use { it.readText() } ?: ""
-            conexion.disconnect()
-            val texto = "conexión: HTTP $codigo ${cuerpo.take(60)}"
-            apunta(ctx, texto)
-            texto
-        } catch (e: Exception) {
-            val texto = "conexión: ${e.javaClass.simpleName} (sin red o sin Tailscale)"
-            apunta(ctx, texto)
-            texto
         }
+        apunta(ctx, texto)
+        return texto
     }
 
     private fun apunta(ctx: Context, texto: String) {

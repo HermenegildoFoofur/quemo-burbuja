@@ -22,12 +22,10 @@ class ModoTest {
     }
 
     @Test
-    fun `la fila de la notificacion tiene cinco botones y este orden`() {
-        assertEquals(listOf("bici", "alta", "media", "baja", "a pié"), Modo.EN_FILA.map { it.etiqueta })
-        // y el botón i es el i-ésimo: la notificación manda el índice, no el nombre
-        Modo.EN_FILA.forEachIndexed { i, m -> assertEquals(m, Modo.deIndice(i)) }
-        assertEquals(Modo.BICI, Modo.deIndice(-1))
-        assertEquals(Modo.BICI, Modo.deIndice(99))
+    fun `el abanico tiene cinco opciones y este orden`() {
+        assertEquals(listOf("bici", "alta", "media", "baja", "a pié"), Modo.EN_ABANICO.map { it.etiqueta })
+        // lo que no se reconoce vuelve a bici, que es lo prudente
+        assertEquals(Modo.BICI, Modo.de("loquesea", "media"))
     }
 
     @Test

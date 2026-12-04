@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -32,6 +33,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var estado: TextView
     private lateinit var diagnostico: TextView
     private lateinit var boton: Button
+    private lateinit var campoCuenta: EditText
+    private lateinit var estadoCuenta: TextView
+    private lateinit var botonCuenta: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +53,34 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setPadding(0, 4, 0, 0)
         })
+        // --- almacén: la dirección de remoteStorage y el permiso ---
+        raiz.addView(TextView(this).apply {
+            text = "Tu almacén de recorridos"
+            textSize = 17f
+            setPadding(0, 24, 0, 4)
+        })
+        estadoCuenta = TextView(this).apply { textSize = 14f; setPadding(0, 0, 0, 8) }
+        raiz.addView(estadoCuenta)
+        campoCuenta = EditText(this).apply {
+            hint = "usuario@servidor"
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        raiz.addView(campoCuenta)
+        botonCuenta = Button(this).apply {
+            text = "Conectar almacén"
+            setOnClickListener {
+                val escrito = campoCuenta.text.toString()
+                botonCuenta.isEnabled = false
+                Thread {
+                    val texto = try { Cuenta.autorizar(this@MainActivity, escrito) }
+                    catch (e: Exception) { "no pude: ${e.message ?: e.javaClass.simpleName}" }
+                    runOnUiThread { estadoCuenta.text = texto; botonCuenta.isEnabled = true }
+                }.start()
+            }
+        }
+        raiz.addView(botonCuenta)
+
         estado = TextView(this).apply { textSize = 15f; setPadding(0, 28, 0, 20) }
         raiz.addView(estado)
 
@@ -76,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         raiz.addView(ScrollView(this).apply { addView(diagnostico) })
 
         setContentView(raiz)
+        atenderVuelta(intent)
         pintarEstado()
         Thread { Cola.vaciar(this) }.start()
         // ¿quedó un recorrido a medias? (el móvil cerró la app mientras grababas)
@@ -107,6 +140,27 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Vuelta del permiso: el navegador devuelve la app por quemo://oauth?code=… */
+    private fun atenderVuelta(intent: Intent?) {
+        val datos = intent?.data ?: return
+        if (datos.scheme != "quemo" || datos.host != "oauth") return
+        Thread {
+            val texto = try { Cuenta.recibir(this, datos) }
+            catch (e: Exception) { "no pude terminar el permiso: ${e.message ?: e.javaClass.simpleName}" }
+            runOnUiThread {
+                estadoCuenta.text = texto
+                pintarEstado()
+                Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        atenderVuelta(intent)
+    }
+
     private fun hora(ms: Long): String =
         java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
 
@@ -133,6 +187,14 @@ class MainActivity : AppCompatActivity() {
             append(if (fondo) "✓" else "·"); append(" ubicación todo el rato (pantalla apagada)\n")
             append(if (encima) "✓" else "·"); append(" dibujar encima de otras apps\n")
         }
+        val cuenta = Cuenta.cargar(this)
+        estadoCuenta.text = if (cuenta != null) {
+            "conectado: ${cuenta.dir}"
+        } else {
+            "sin almacén: escribe la dirección y dale a Conectar"
+        }
+        botonCuenta.text = if (cuenta != null) "Cambiar de almacén" else "Conectar almacén"
+        campoCuenta.visibility = if (cuenta != null) android.view.View.GONE else android.view.View.VISIBLE
         boton.text = if (todoConcedido()) "Poner la burbuja" else "Conceder permisos"
         boton.setOnClickListener { if (todoConcedido()) arrancar() else pedir() }
 
@@ -142,8 +204,8 @@ class MainActivity : AppCompatActivity() {
             append("Recorrido en curso guardado: "); append(if (Guardado.hay(this@MainActivity)) "sí" else "no"); append("\n")
             append("Recorridos esperando: "); append(n); append("\n")
             append("Último intento: "); append(ult); append("\n\n")
-            append("Servidor: "); append(BuildConfig.QUEMO_BASE_URL)
-            append("\nRuta: "); append("/api/actividad")
+            append("Almacén: "); append(Cuenta.estado(this@MainActivity))
+            append("\nRecorridos van a: quemo/actividades/<id>.json")
         }
     }
 
