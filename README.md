@@ -1,102 +1,74 @@
-# Burbuja de grabación para Quémo
+# Quémo Burbuja
 
-App Android mínima: **una burbuja flotante encima de cualquier app** (Google Maps incluido)
-con dos botones —empezar y acabar— y un contador. Graba el GPS con un servicio en primer
-plano y, al acabar, manda el recorrido a **Quémo** para que quede en el mismo historial de
-siempre.
+Una burbuja flotante para el móvil que graba lo que haces —andando, en bici o en bici
+eléctrica— y guarda el recorrido **en tu propio remoteStorage**. Sin servidor, sin cuenta de
+nadie en medio y sin nube ajena.
 
-No sustituye a Quémo: lo alimenta. Quémo sigue siendo el mapa, la ruta y el historial.
+Es la pareja de [Quémo](https://github.com/HermenegildoFoofur/Quemo), la app web de
+recorridos. La burbuja se queda encima de otras apps (por ejemplo el mapa que estés usando)
+con un solo botón: empezar, cambiar de modo, parar. Los recorridos aparecen luego en la web.
 
 ## Qué hace
 
-- Burbuja arrastrable (se queda donde la dejes, y no se va de la pantalla).
-- **Dos botones** en la ventanita: arriba el de **empezar/acabar** (con `mm:ss` mientras graba)
-  y **debajo** el de la **modalidad**.
-- **El abanico es el de la app, copiado**: círculos de 56 dp con el icono encima y el nombre
-  debajo en pequeño, borde fino, y el elegido con borde y etiqueta verdes (verde `#35C878`).
-  **Abre hacia abajo y a la derecha, como la PWA**: la ventana crece en esas dos direcciones y
-  las cinco opciones — bici · eléctrica alta · media · baja · a pié — caen en el mismo cuarto de
-  círculo de la web (radio 104 px, posiciones `(104,0) (96,40) (73,73) (40,96) (0,104)`), la
-  primera a la derecha del botón y la última justo debajo. Tocar el botón grande nunca cambia
-  de modalidad.
-- La notificación del servicio también lleva «Modalidad» (abre el mismo abanico) y el título
-  dice con qué grabas.
-- Arrastrando desde cualquiera de los dos se mueve todo el conjunto sin pulsar nada.
-- Icono propio, generado desde el de Quémo (mismas ruedas verdes, cuadro claro y destello
-  amarillo) con `herramientas/icono.py`, en las cinco densidades + redondo.
-- Graba con el **servicio en primer plano** (`FOREGROUND_SERVICE_LOCATION`), así que sigue
-  leyendo el GPS con la pantalla apagada, sin que el sistema la mate.
-- Al acabar: calcula km, tiempo en movimiento, media y kcal (mismas tablas MET que el
-  servicio de Quémo, en `Calorias.kt`) y hace `POST /actividad` con `fuente: "burbuja"`.
-- Si no hay red, el recorrido **se guarda en el móvil** y se reintenta al siguiente arranque
-  o al acabar el siguiente. Nada se pierde.
+- **Burbuja flotante** sobre cualquier app, con un toque para empezar o parar.
+- **Modos**: a pie, bici, bici de montaña y bici eléctrica en tres niveles de asistencia
+  (baja, media, alta).
+- **Servicio en primer plano** con el GPS, así sigue grabando con la pantalla apagada y
+  cuando cambias de aplicación.
+- **Guardado cada 30 segundos**: si el móvil cierra la app a mitad de ruta, al volver te
+  pregunta si continúas o lo dejas.
+- **Cola de pendientes**: sin cobertura el recorrido se queda guardado y se sube solo
+  después. Solo se da por enviado si el almacén confirma.
+- **Varios almacenes**: puedes tener más de un remoteStorage configurado y cambiar entre ellos
+  cuando quieras.
 
-## Ojo con la ruta de la API
+## Cómo consigue el permiso
 
-El servicio escucha en **`/api/actividad`**. Apuntar a `/actividad` devuelve la página web con
-un **200**, y una app que solo mire el código de estado dará el recorrido por guardado sin
-guardarlo (pasó: se perdió una salida andando). Por eso el cliente exige además `ok: true` en
-el cuerpo JSON.
+Escribes tu dirección `usuario@servidor` (o la URL de tu POD de Solid) y la app:
 
-## Lo que NO hace (a propósito)
+1. pregunta al servidor dónde está tu almacén (WebFinger),
+2. te lleva al navegador para que des el permiso,
+3. vuelve a la app por `quemo://oauth` con un **código**, y lo canjea por el token usando
+   **PKCE**.
 
-- No pinta mapa ni calcula rutas: para eso ya está Quémo y está Maps.
-- No necesita cuenta: usa el mismo token que la web, `X-Token`.
+El token se guarda en el móvil y se reutiliza: no hay que volver a autorizar cada vez, ni se
+teclea la contraseña en la app.
 
-## Estructura
+Los recorridos se escriben como un documento por ruta en
+`<tu-almacén>/quemo/actividades/<id>.json`, el mismo formato que lee la app web.
 
-```
-app/src/main/java/home/hermenegildo/quemo/
-├── MainActivity.kt      permisos (ubicación, notificaciones, superposición) y arranque
-├── BurbujaService.kt    la burbuja + el servicio de ubicación en primer plano
-├── Grabador.kt          estado de la grabación, filtros y cálculos (sin Android)
-├── Calorias.kt          tablas MET, copiadas del servicio (misma verdad)
-├── Api.kt               POST /actividad con el token (OkHttp)
-└── Cola.kt              cola de pendientes en disco si no hay red
+## Cómo se compila
+
+Hace falta JDK 17 y el SDK de Android (API 34). No hay claves ni tokens que meter: la app
+pide la dirección en pantalla.
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
 ```
 
-`Grabador.kt` no toca nada de Android: ahí viven los filtros (saltos imposibles, umbral de
-movimiento de 4 km/h, tope de 30 s por intervalo) y los mismos números que la web, para que
-la cifra que sale aquí y la del historial cuadren.
+El APK sale en `app/build/outputs/apk/debug/app-debug.apk`. Las pruebas cubren el cálculo del
+recorrido, el abanico de modos, el PKCE y el manejo de varios almacenes:
 
-## Configuración
-
-`gradle.properties` o `local.properties`:
-
-```properties
-quemo.baseUrl=https://ejemplo.org/quemo
-quemo.token=tU_TOKEN
+```sh
+./gradlew testDebugUnitTest     # 28 pruebas
 ```
 
-El token **no se escribe en el código**: entra como `BuildConfig`, se lee del `.env` del
-CT en el despliegue y `local.properties` está en el `.gitignore`.
+## Descargar
 
-## Compilar
-
-Necesita JDK 17 y Android SDK (build-tools 34, platform 34):
-
-```bash
-./gradlew assembleDebug     # APK de prueba, se instala con "adb install"
-./gradlew assembleRelease   # firmado, para instalar a mano
-```
-
-Receta del SDK y del `keystore` de depuración en `docs/COMPILAR.md`.
+En [Releases](https://github.com/HermenegildoFoofur/quemo-burbuja/releases) está el APK de la
+última versión. Android pedirá permitir la instalación desde el navegador; no está en Play
+Store porque es una app personal, publicada por si a alguien más le sirve.
 
 ## Permisos que pide y por qué
 
-| Permiso | Para qué |
-|---|---|
-| `ACCESS_FINE_LOCATION` | el GPS |
-| `ACCESS_BACKGROUND_LOCATION` | seguir grabando con la pantalla apagada, en Android 10+ |
-| `FOREGROUND_SERVICE_LOCATION` | el servicio que mantiene el GPS vivo |
-| `SYSTEM_ALERT_WINDOW` | la burbuja encima de otras apps |
-| `POST_NOTIFICATIONS` | la notificación del servicio (Android 13+) |
+- **Ubicación** (y «todo el tiempo»): para grabar el recorrido con la pantalla apagada.
+- **Mostrar encima de otras apps**: es la burbuja.
+- **Notificaciones**: el aviso del servicio, con los botones de modo y de cerrar.
+- **Internet**: para hablar con tu almacén.
 
-Sin `SYSTEM_ALERT_WINDOW` la app no puede dibujar la burbuja: se pide en
-`MainActivity` y, si no está concedido, la app lo dice con un botón que abre el ajuste.
+## Créditos y licencia
 
-## Estado
+Hecha por [HermenegildoFoofur](https://github.com/HermenegildoFoofur).
 
-`v0.5` — abanico igual al de la app, abriendo hacia abajo y a la derecha. Compila y las cuentas pasan (`./gradlew test`, 5/5). APK de depuración en
-`dist/quemo-burbuja-v0.1.apk` (contraseña: ninguna; certificado de depuración, sirve para
-instalar a mano). Probado en el móvil: pendiente.
+Licencia **AGPL-3.0**: puedes usarla, estudiarla, cambiarla y compartirla; si la ofreces como
+servicio, publica también los cambios. Ver [LICENSE](LICENSE).
