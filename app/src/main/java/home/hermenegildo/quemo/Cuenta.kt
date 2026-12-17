@@ -161,6 +161,10 @@ object Cuenta {
     fun urlDocumento(href: String, id: String): String =
         href.trimEnd('/') + "/quemo/actividades/" + codifica(id) + ".json"
 
+    /** El índice de la carpeta: la lista pequena donde la web mira que recorridos hay. */
+    fun urlIndice(href: String): String =
+        href.trimEnd('/') + "/quemo/indice.json"
+
     /* -------------------------------------------------------- permiso (OAuth) */
 
     /** Pregunta al servidor dónde están su almacén y su página de permisos (webfinger). */

@@ -17,6 +17,12 @@ class CuentaTest {
     }
 
     @Test
+    fun la_url_del_indice_cuelga_de_quemo() {
+        assertEquals("https://casa.test/storage/adela/quemo/indice.json", Cuenta.urlIndice("https://casa.test/storage/adela/"))
+        assertEquals("https://casa.test/storage/adela/quemo/indice.json", Cuenta.urlIndice("https://casa.test/storage/adela"))
+    }
+
+    @Test
     fun pkce_va_en_base64url_y_el_reto_es_el_sha256() {
         val v = Cuenta.verifier()
         assertEquals(43, v.length)                                // 32 bytes sin relleno

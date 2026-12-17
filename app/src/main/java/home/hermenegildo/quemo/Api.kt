@@ -2,6 +2,7 @@ package home.hermenegildo.quemo
 
 import android.content.Context
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -65,6 +66,7 @@ object Api {
             val respuesta = flujo?.bufferedReader()?.use { it.readText() } ?: ""
             conexion.disconnect()
 
+            if (codigo in 200..299) indiceAnota(cuenta, id, (actividad["inicio"] as? String) ?: "")
             when {
                 codigo in 200..299 -> Resultado(true, false, "guardado ✓")
                 codigo == 401 || codigo == 403 -> Resultado(false, false, "permiso caducado: vuelve a conectar el almacén")
@@ -74,6 +76,63 @@ object Api {
         } catch (e: Exception) {
             Resultado(false, true, "sin red (${e.javaClass.simpleName})")
         }
+    }
+
+    /**
+     * Apunta el recorrido en `quemo/indice.json` ({"v":1,"items":[{"id","inicio"}]} de más
+     * nuevo a más viejo). La app web lo usa para saber cuáles son los últimos sin bajarlos
+     * todos; si el índice no existe (404) se empieza uno. Un fallo aquí no tumba el guardado:
+     * el recorrido ya está escrito y la web descubre sola los ficheros que no estén en la lista.
+     */
+    private fun indiceAnota(cuenta: Cuenta.Datos, id: String, inicio: String) {
+        try {
+            val url = Cuenta.urlIndice(cuenta.href)
+            val lec = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 25000
+                setRequestProperty("Authorization", "Bearer ${cuenta.token}")
+            }
+            val codigo = lec.responseCode
+            val cuerpo = (if (codigo in 200..299) lec.inputStream else lec.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            lec.disconnect()
+            if (codigo !in 200..299 && codigo != 404) return
+            val nuevo = indiceCon(if (codigo in 200..299) cuerpo else null, id, inicio)
+            val esc = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 25000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Authorization", "Bearer ${cuenta.token}")
+            }
+            OutputStreamWriter(esc.outputStream, "UTF-8").use { it.write(nuevo) }
+            esc.responseCode
+            esc.disconnect()
+        } catch (_: Exception) { /* el recorrido ya está guardado; se arregla en la próxima lectura */ }
+    }
+
+    /**
+     * El índice nuevo a partir del que había (texto, o null si no existía). Pura para poder
+     * probarla: fuera el que tuviera ese mismo id, dentro el nuevo, y ordenado por inicio
+     * de más nuevo a más viejo.
+     */
+    fun indiceCon(actual: String?, id: String, inicio: String): String {
+        val lista = mutableListOf<JSONObject>()
+        if (!actual.isNullOrBlank()) {
+            try {
+                val previos = JSONObject(actual).optJSONArray("items") ?: JSONArray()
+                for (i in 0 until previos.length()) {
+                    val o = previos.optJSONObject(i) ?: continue
+                    if (o.optString("id") != id && o.optString("id").isNotBlank()) lista.add(o)
+                }
+            } catch (_: Exception) { /* un índice roto se rehace con este recorrido */ }
+        }
+        lista.add(JSONObject().put("id", id).put("inicio", inicio))
+        val ordenada = lista.sortedByDescending { it.optString("inicio") }
+        val items = JSONArray().apply { ordenada.forEach { put(it) } }
+        return JSONObject().put("v", 1).put("items", items).toString()
     }
 
     /** Camino antiguo: POST al Quémo de casa. Solo si se compiló con URL y token. */

@@ -35,7 +35,10 @@ El token se guarda en el móvil y se reutiliza: no hay que volver a autorizar ca
 teclea la contraseña en la app.
 
 Los recorridos se escriben como un documento por ruta en
-`<tu-almacén>/quemo/actividades/<id>.json`, el mismo formato que lee la app web.
+`<tu-almacén>/quemo/actividades/<id>.json`, el mismo formato que lee la app web. Además, tras
+cada guardado se apunta en `<tu-almacén>/quemo/indice.json` (la lista `{"v":1,"items":[{"id",
+"inicio"}]}` de más nuevo a más viejo), que es lo que usa la web para bajar solo los últimos
+en vez de todos.
 
 ## Cómo se compila
 
